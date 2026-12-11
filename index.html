@@ -148,6 +148,7 @@ ul.l.pos li::before{background:var(--good)}
 .proto strong{color:var(--text)}
 .eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--amber)}
 .hide{display:none!important}
+body.veil .app,body.veil nav.bar{filter:blur(24px)}
 .section-t{display:flex;justify-content:space-between;align-items:baseline;margin:22px 2px 10px}
 .section-t h3{font-size:22px}
 a{color:var(--amber2)}
@@ -239,7 +240,7 @@ const CORE = Object.keys(CATS).filter(k=>CATS[k].core);
 
 const SCHEMA = {
   type:'object',additionalProperties:false,
-  required:['score','potential','confidence','headline','verdict','photo_note','detected','breakdown','strengths','weaknesses','actions','avoid','halal','palette'],
+  required:['score','potential','confidence','headline','verdict','photo_note','detected','breakdown','strengths','weaknesses','actions','avoid','halal','palette','nutrition'],
   properties:{
     score:{type:'number'},potential:{type:'number'},
     confidence:{type:'string',enum:['low','medium','high']},
@@ -251,6 +252,7 @@ const SCHEMA = {
     actions:{type:'array',items:{type:'object',additionalProperties:false,required:['priority','title','detail','timeframe','habit'],properties:{
       priority:{type:'string',enum:['high','medium','low']},title:{type:'string'},detail:{type:'string'},timeframe:{type:'string'},habit:{type:'boolean'}}}},
     avoid:{type:'array',items:{type:'string'}},
+    nutrition:{type:'object',additionalProperties:false,required:['kcal','protein','carbs','fat'],properties:{kcal:{type:'number'},protein:{type:'number'},carbs:{type:'number'},fat:{type:'number'}}},
     palette:{type:'array',items:{type:'object',additionalProperties:false,required:['name','hex','use'],properties:{name:{type:'string'},hex:{type:'string'},use:{type:'string',enum:['best','avoid']}}}},
     halal:{type:'object',additionalProperties:false,required:['status','notes','flags'],properties:{
       status:{type:'string',enum:['halal','doubtful','haram','not_applicable']},notes:{type:'string'},flags:{type:'array',items:{type:'string'}}}}
@@ -319,10 +321,11 @@ function ring(score,size=150,stroke=10,label='Index'){
 }
 
 function latest(cat){return SCANS.find(s=>s.cat===cat&&s.result)}
+const doneCount=d=>(H.log[d]||[]).filter(id=>H.list.some(x=>x.id===id)).length;
 function habitScore(days=7){
   const n=H.list.length,logged=Object.keys(H.log).filter(d=>H.log[d].length).sort();if(!n||!logged.length)return null;let tot=0,cnt=0;
   for(let i=0;i<days;i++){const d=new Date(Date.now()-i*864e5).toISOString().slice(0,10);if(d<logged[0])break;
-    if(H.log[d]?.length){tot+=Math.min(1,H.log[d].length/n);cnt++}else if(i>0){cnt++}}
+    if(doneCount(d)){tot+=Math.min(1,doneCount(d)/n);cnt++}else if(i>0){cnt++}}
   return cnt?Math.round((tot/cnt)*100)/10:null;
 }
 function nutritionScore(){const f=SCANS.filter(s=>s.cat==='food'&&s.result).slice(0,6);return f.length?f.reduce((a,s)=>a+s.result.score,0)/f.length:null}
@@ -335,7 +338,7 @@ function overall(){
 }
 function streak(){
   const n=H.list.length;let s=0;
-  for(let i=0;i<400;i++){const d=new Date(Date.now()-i*864e5).toISOString().slice(0,10);const c=(H.log[d]||[]).length;
+  for(let i=0;i<400;i++){const d=new Date(Date.now()-i*864e5).toISOString().slice(0,10);const c=doneCount(d);
     if(c>=Math.ceil(n*0.7))s++;else if(i===0)continue;else break}
   return s;
 }
@@ -364,13 +367,15 @@ function renderHome(){
       <div class="display" style="font-size:24px;line-height:1.15;margin:4px 0 6px">${o==null?'No data yet':o>=7.5?'Elite trajectory':o>=6?'Above average. Not done.':o>=4.5?'Average. Fixable.':'Big gains available.'}</div>
       <div class="muted">${potAvg?`Realistic potential <b style="color:var(--amber2)">${potAvg.toFixed(1)}</b> in 6–12 months`:'Scan face, skin, hair, physique & posture to build your index.'}</div>
       <div class="tiny" style="margin-top:6px">Streak: <b style="color:var(--amber2)">${streak()}</b> day${streak()===1?'':'s'}</div></div></div>`;
+  html+=prayerCard();
   html+=`<div class="section-t"><h3>Pillars</h3><span class="tiny">Tap to rescan</span></div><div class="grid2">`;
   CORE.forEach(k=>{const l=latest(k),s=l?.result.score;
     html+=`<button class="tile" onclick="${l?`openScan('${l.id}')`:`startScan('${k}')`}">${svg(k)}<div class="t">${CATS[k].label}</div><div class="s" style="color:${s!=null?col(s):'var(--faint)'}">${s!=null?s.toFixed(1):'—'}</div><div class="p">${l?`Potential ${l.result.potential.toFixed(1)} · ${fmtDate(l.date)}`:'Not scanned'}</div><div class="bar"><i style="width:${(s||0)*10}%"></i></div></button>`});
   const n=nutritionScore(),h=habitScore();
   html+=`<button class="tile" onclick="startScan('food')">${svg('food')}<div class="t">Nutrition</div><div class="s" style="color:${n!=null?col(n):'var(--faint)'}">${n!=null?n.toFixed(1):'—'}</div><div class="p">Avg of last meals</div><div class="bar"><i style="width:${(n||0)*10}%"></i></div></button>`;
   html+=`</div>`;
-  html+=`<div class="section-t"><h3>Today</h3><span class="tiny">${done.length}/${H.list.length} · discipline ${h!=null?h.toFixed(1):'—'}</span></div><div class="card" style="padding:6px 16px">`;
+  html+=`<div style="height:14px"></div>`+fuelCard()+bodyCard();
+  html+=`<div class="section-t"><h3>Today</h3><span class="tiny">${doneCount(d)}/${H.list.length} · discipline ${h!=null?h.toFixed(1):'—'}</span></div><div class="card" style="padding:6px 16px">`;
   H.list.forEach(x=>{const on=done.includes(x.id);const t=x.id==='protein'&&proteinTarget()?`Hit protein target (${proteinTarget()})`:x.t;
     html+=`<div class="habit ${on?'done':''}" onclick="toggleHabit('${x.id}')"><div class="chk ${on?'on':''}"></div><div class="x">${esc(t)}</div></div>`});
   html+=`</div>`;
@@ -388,7 +393,7 @@ function renderScan(){
   Object.keys(CATS).forEach(k=>html+=`<button class="tile cat ${k===scanCat?'on':''}" onclick="setCat('${k}')" style="padding:12px 10px">${svg(k)}<div class="t" style="margin-top:22px;font-size:11px">${CATS[k].label}</div></button>`);
   html+=`</div><div class="card"><h3>${CATS[scanCat].label}</h3><p class="muted">${CATS[scanCat].hint}</p>
     <div class="drop" style="margin-top:14px"><div class="row" style="justify-content:center;gap:10px">
-      <button class="btn ghost" onclick="$('#camIn').click()">Camera</button><button class="btn ghost" onclick="$('#fileIn').click()">Upload photos</button></div>
+      <button class="btn ghost" onclick="openCam()">Guided camera</button><button class="btn ghost" onclick="$('#fileIn').click()">Upload photos</button></div>
       <div class="tiny" style="margin-top:10px">Up to 4 photos. Resized on your phone before sending.</div>
       <div class="thumbs" id="thumbs">${pending.map((p,i)=>`<div class="th"><img src="${p.thumb}"><button onclick="pending.splice(${i},1);if(MEASURE(scanCat))runFaceMetrics();if(scanCat==='frame')runPoseMetrics();renderScan()">×</button></div>`).join('')}</div></div>
     ${scanCat==='product'?`<div class="row" style="margin-top:12px"><button class="btn ghost" onclick="openScanner()" style="flex:none">${BARCODE_SVG} Barcode</button>
@@ -398,12 +403,12 @@ function renderScan(){
     ${scanCat==='frame'?`<div class="tiny" style="margin-top:12px">${poseBusy?'Measuring your posture on-device…':pendingPose?.ok?`Measured ${pendingPose.views.length} view${pendingPose.views.length>1?'s':''} on-device (${pendingPose.views.map(v=>v.view).join(' + ')}). They'll be sent with your scan.`:pendingPose?.error?`Posture: ${esc(pendingPose.error)}`:'Front + side full-body photos also get on-device posture angles.'}</div>`:''}
     <label class="f">Context (optional)</label><textarea class="i" id="scanNote" oninput="scanNote=this.value" placeholder="${scanCat==='food'?'e.g. chicken from local takeaway, large portion':scanCat==='product'?'e.g. moisturiser I use twice daily':'e.g. what bothers you most, current routine'}">${esc(scanNote)}</textarea>
     <button class="btn primary block" style="margin-top:14px" onclick="runScan()" ${(pending.length||pendingProduct||scanCat==='food'||scanCat==='product')&&!metricsBusy&&!poseBusy?'':'disabled'}>Analyse — no sugarcoating</button>
-    <p class="tiny" style="margin-top:10px">Full photos are never stored — only a small thumbnail stays on this device.</p></div>`;
+    <p class="tiny" style="margin-top:10px">Photos stay on this device only (thumbnails, plus progress photos if on in Me).</p></div>`;
   $('#v-scan').innerHTML=html;
 }
 async function addFiles(files){
   for(const f of [...files].slice(0,4-pending.length)){
-    try{const img=await loadImg(f);pending.push({img,data:toJpeg(img,1280,.86).split(',')[1],thumb:toJpeg(img,200,.7)})}catch(e){toast('Could not read one image')}
+    try{const img=await loadImg(f);pending.push({img,data:toJpeg(img,1280,.86).split(',')[1],thumb:toJpeg(img,200,.7),photo:S.keepPhotos===false?null:toJpeg(img,720,.8)})}catch(e){toast('Could not read one image')}
   }
   renderScan();
   if(MEASURE(scanCat))runFaceMetrics();
@@ -416,7 +421,7 @@ function toJpeg(img,max,q){const s=Math.min(1,max/Math.max(img.width,img.height)
 /* ---------------- Claude ---------------- */
 function profileText(){
   return [`Name: ${P.name||'—'}`,`Age: ${P.age||'unknown'}`,`Sex: ${P.sex}`,`Height: ${P.height?P.height+' cm':'unknown'}`,`Weight: ${P.weight?P.weight+' kg':'unknown'}`,
-    `Training experience: ${P.training}`,`Goals: ${P.goal||'overall glow-up'}`,`Known skin concerns: ${P.skin||'none stated'}`,`Other: ${P.notes||'—'}`,`Location: Ireland`].join('\n');
+    `Training experience: ${P.training}`,`Goals: ${P.goal||'overall glow-up'}`,`Known skin concerns: ${P.skin||'none stated'}`,`Other: ${P.notes||'—'}`,`Location: ${PR.city?PR.city+', ':''}Ireland`,bodyText()].filter(Boolean).join('\n');
 }
 function systemPrompt(cat){
   const minor=isMinor();
@@ -453,7 +458,7 @@ HALAL — the user is Muslim. Every recommendation must be permissible:
 - halal.status = "not_applicable" when there's nothing halal-relevant (e.g. a face or posture scan), with a brief note.
 
 OUTPUT
-Return only JSON matching the schema. actions: 4–8 items ordered by impact; each is specific (what, how much, how often, how long until visible). habit=true for things done daily/weekly. avoid: specific things to stop doing. headline: one punchy line (max 12 words). verdict: 3–5 sentences, the honest summary. palette: leave empty [] unless the category asks for colours.
+Return only JSON matching the schema. actions: 4–8 items ordered by impact; each is specific (what, how much, how often, how long until visible). habit=true for things done daily/weekly. avoid: specific things to stop doing. headline: one punchy line (max 12 words). verdict: 3–5 sentences, the honest summary. palette: leave empty [] unless the category asks for colours. nutrition: for a Meal scan give your best single-number estimate of the whole meal as eaten (kcal and grams of protein/carbs/fat); for every other category all zeros.
 If on-device landmark measurements or a product database record are included, treat them as objective data and reference them.
 Never speculate about who (which ages, races or groups) would be attracted to the user — focus on their own presentation.
 
@@ -504,6 +509,7 @@ async function runScan(){
     result.score=+(+result.score).toFixed(1);result.potential=+(+result.potential).toFixed(1);
     const scan={id:'s'+Date.now(),cat,date:Date.now(),note,thumbs:pending.map(p=>p.thumb),result};
     if(product)scan.product=product;
+    if(S.keepPhotos!==false&&pending.some(p=>p.photo))scan.photos=pending.map(p=>p.photo).filter(Boolean);
     if(pose)scan.pose=pose;
     if(metrics){const {img,...m}=metrics;scan.metrics=m}
     await DB.put(scan);SCANS.unshift(scan);resetPending();
@@ -989,7 +995,7 @@ async function genProtocol(){
 ## Grooming & style
 ## 30 / 90 day checkpoints (what to rescan and what should have changed)
 Be specific and concise. No repetition. Keep everything halal and natural.`,
-      messages:[{role:'user',content:`My latest assessments:\n\n${sum}\n\nHabit discipline (last 7 days): ${hs!=null?hs+'/10':'not tracked yet'}. Current streak: ${streak()} days.\nBuild my master protocol.`}]});
+      messages:[{role:'user',content:`My latest assessments:\n\n${sum}\n\n${PT&&PT.date===today()?'Prayer times today: '+PRAYERS.map(p=>p+' '+PT.t[p]).join(', ')+'. ':''}Habit discipline (last 7 days): ${hs!=null?hs+'/10':'not tracked yet'}. Current streak: ${streak()} days.\nBuild my master protocol.`}]});
     LS.set('protocol',{text,date:Date.now()});loading(false);renderPlan();
   }catch(e){loading(false);toast(e.message,5000)}
 }
@@ -997,10 +1003,12 @@ Be specific and concise. No repetition. Keep everything halal and natural.`,
 /* ---------------- log ---------------- */
 let logFilter='all';
 function renderLog(){
-  const cats=['all',...Object.keys(CATS)];
+  const cats=['all','body',...Object.keys(CATS)];
   let h=`<div class="eyebrow">History</div><h2 class="display" style="font-size:32px;margin:2px 0 12px">Progress log</h2>
-  <div class="chips" style="margin-bottom:14px">${cats.map(c=>`<button class="chip" style="${c===logFilter?'border-color:var(--amber);color:var(--amber2)':''}" onclick="logFilter='${c}';renderLog()">${c==='all'?'All':CATS[c].label}</button>`).join('')}</div>`;
+  <div class="chips" style="margin-bottom:14px">${cats.map(c=>`<button class="chip" style="${c===logFilter?'border-color:var(--amber);color:var(--amber2)':''}" onclick="logFilter='${c}';renderLog()">${c==='all'?'All':c==='body'?'Body':CATS[c].label}</button>`).join('')}</div>`;
+  if(logFilter==='body'){$('#v-log').innerHTML=h+bodyLogView();return}
   const list=SCANS.filter(s=>logFilter==='all'||s.cat===logFilter);
+  if(logFilter!=='all')h+=compareCard(list);
   if(logFilter!=='all'&&list.length>1){
     const pts=list.slice().reverse().map(s=>s.result.score),w=320,hh=90,max=10;
     const path=pts.map((v,i)=>`${i?'L':'M'}${(i/(pts.length-1))*w},${hh-(v/max)*hh}`).join(' ');
@@ -1039,8 +1047,23 @@ function renderMe(){
   <div class="card"><h3>Habits</h3><p class="muted">Edit your daily checklist.</p>
     ${H.list.map((x,i)=>`<div class="habit"><div class="x">${esc(x.t)}</div><button class="tiny" onclick="H.list.splice(${i},1);LS.set('habits',H);renderMe()">Remove</button></div>`).join('')}
     <div class="row" style="margin-top:10px"><input class="i" id="newHabit" placeholder="New habit"><button class="btn ghost" onclick="const v=$('#newHabit').value.trim();if(v){H.list.push({id:'c'+Date.now(),t:v});LS.set('habits',H);renderMe()}">Add</button></div></div>
+  <div class="card"><h3>App lock</h3>
+    ${LOCK?`<p class="muted">On. Locks when you open the app and after 30s away.</p>
+      ${bioAvailable()?(LOCK.bio?`<p class="tiny" style="margin-top:6px">Face ID / fingerprint: on</p><button class="btn ghost block" style="margin-top:8px" onclick="LOCK.bio=null;LS.set('lock',LOCK);renderMe()">Turn off Face ID / fingerprint</button>`:`<button class="btn ghost block" style="margin-top:10px" onclick="enableBio()">Use Face ID / fingerprint</button>`):'<p class="tiny" style="margin-top:6px">Face ID / fingerprint unlock works once the app is opened from its https link.</p>'}
+      <label class="f">Current PIN to remove lock</label><div class="row"><input class="i" id="pinOld" type="password" inputmode="numeric" maxlength="4"><button class="btn danger" style="flex:none" onclick="removePin()">Remove</button></div>`
+    :`<p class="muted">Protect your photos and scores with a 4-digit PIN.</p>
+      <div class="grid2"><div><label class="f">New PIN</label><input class="i" id="pinNew" type="password" inputmode="numeric" maxlength="4"></div><div><label class="f">Confirm</label><input class="i" id="pinNew2" type="password" inputmode="numeric" maxlength="4"></div></div>
+      <button class="btn primary block" style="margin-top:12px" onclick="setPin()">Turn on app lock</button>`}
+    <p class="tiny" style="margin-top:10px">A privacy screen, not encryption: it stops someone casually opening the app, not someone with full access to your unlocked device. If you forget the PIN, clear the site's data in your browser (this deletes everything — export a backup first).</p></div>
+  <div class="card"><h3>Prayer times</h3>
+    <div class="grid2"><div><label class="f">City</label><input class="i" id="pr_city" value="${esc(PR.city)}" placeholder="e.g. Dublin"></div><div><label class="f">Country</label><input class="i" id="pr_country" value="${esc(PR.country)}"></div></div>
+    <label class="f">Calculation method</label><select class="i" id="pr_method">${[[3,'Muslim World League'],[2,'ISNA (North America)'],[5,'Egyptian General Authority'],[4,'Umm al-Qura, Makkah'],[1,'University of Karachi'],[15,'Moonsighting Committee'],[13,'Diyanet (Turkey)']].map(([v,l])=>`<option value="${v}" ${PR.method===v?'selected':''}>${l}</option>`).join('')}</select>
+    <label class="f">Asr</label><select class="i" id="pr_school"><option value="0" ${!PR.school?'selected':''}>Standard (Shafi'i, Maliki, Hanbali)</option><option value="1" ${PR.school?'selected':''}>Hanafi</option></select>
+    <button class="btn ghost block" style="margin-top:12px" onclick="savePrayer()">Save</button>
+    <p class="tiny" style="margin-top:8px">Only your city and country are sent to api.aladhan.com. Ireland is far north, so summer Fajr/Isha use an angle-based high-latitude adjustment — if your local masjid's timetable differs, follow the masjid.</p></div>
   <div class="card"><h3>Privacy & data</h3>
-    <p class="muted">No account, no server. Photos are resized on your phone and sent straight to Anthropic's API for analysis — nowhere else. Only small thumbnails and results are saved, in this browser on this device. Under Anthropic's commercial API terms, inputs aren't used to train models by default.</p>
+    <p class="muted">No account, no server. Photos are resized on your phone and sent straight to Anthropic's API for analysis — nowhere else. Results, thumbnails and (if on) progress photos are saved only in this browser on this device. Under Anthropic's commercial API terms, inputs aren't used to train models by default.</p>
+    <div class="habit" onclick="S.keepPhotos=S.keepPhotos===false;LS.set('settings',S);renderMe()" style="margin-top:8px"><div class="chk ${S.keepPhotos!==false?'on':''}"></div><div class="x">Save progress photos (720px) for before/after<div class="tiny">Off = only small thumbnails are kept</div></div></div>
     <div class="grid2" style="margin-top:12px"><button class="btn ghost" onclick="exportData()">Export backup</button><button class="btn ghost" onclick="$('#importIn').click()">Import backup</button></div>
     <button class="btn danger block" style="margin-top:10px" onclick="wipe()">Wipe everything</button></div>
   <div class="card"><h3>Credits</h3><p class="tiny">Analysis: Anthropic Claude. Face landmarks: Google MediaPipe (Apache-2.0), runs on-device. Facial norms: The Face Report, <a href="https://thefacereport.com/guides/facial-measurement-norms" target="_blank" rel="noopener">facial measurement norms</a>, CC BY 4.0 (percentiles interpolated). Product data: © Open Food Facts &amp; Open Beauty Facts contributors, ODbL. Barcode fallback: ZXing (Apache-2.0). Pose: Google MediaPipe Pose (Apache-2.0). Halal additive table: ASCEND's own, compiled from public E-number identity data — a pre-screen, not a fatwa.</p></div>
@@ -1050,15 +1073,260 @@ function renderMe(){
 function saveProfile(){['name','age','sex','height','weight','training','goal','skin','notes'].forEach(k=>P[k]=$('#p_'+k).value.trim());LS.set('profile',P);toast('Profile saved');renderMini()}
 function saveEngine(){S.key=$('#s_key').value.trim();S.model=$('#s_model').value;LS.set('settings',S);toast(S.key?'Engine saved':'Key cleared')}
 async function exportData(){
-  const blob=new Blob([JSON.stringify({v:1,profile:P,habits:H,plandone:DONE,protocol:LS.get('protocol',null),scans:SCANS},null,0)],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({v:2,profile:P,habits:H,plandone:DONE,protocol:LS.get('protocol',null),body:BODY,prayer:PR,scans:SCANS},null,0)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`ascend-backup-${today()}.json`;a.click();toast('Backup saved (API key not included)');
 }
 async function importData(f){
-  try{const d=JSON.parse(await f.text());if(d.profile){P=d.profile;LS.set('profile',P)}if(d.habits){H=d.habits;LS.set('habits',H)}if(d.plandone){DONE=d.plandone;LS.set('plandone',DONE)}if(d.protocol)LS.set('protocol',d.protocol);
+  try{const d=JSON.parse(await f.text());if(d.profile){P=d.profile;LS.set('profile',P)}if(d.habits){H=d.habits;LS.set('habits',H)}if(d.plandone){DONE=d.plandone;LS.set('plandone',DONE)}if(d.protocol)LS.set('protocol',d.protocol);if(d.body){BODY=d.body;LS.set('body',BODY)}if(d.prayer){PR=d.prayer;LS.set('prayer',PR)}
     for(const s of d.scans||[])await DB.put(s);SCANS=await DB.all();toast('Backup restored');go('home')}catch{toast('Invalid backup file')}
 }
 async function wipe(){if(!confirm('Delete ALL scans, habits, profile and your API key from this device? This cannot be undone.'))return;
-  await DB.clear();['settings','profile','habits','plandone','protocol'].forEach(k=>localStorage.removeItem('ascend.'+k));location.reload()}
+  await DB.clear();['settings','profile','habits','plandone','protocol','body','prayer','ptimes','lock'].forEach(k=>localStorage.removeItem('ascend.'+k));location.reload()}
+
+/* ================================================================
+   1. APP LOCK — 4-digit PIN (salted SHA-256) + optional Face ID / fingerprint
+   (WebAuthn platform authenticator). It's a privacy screen: data on the
+   device is not encrypted, so anyone with full device access could still read it.
+   ================================================================ */
+let LOCK=LS.get('lock',null),locked=false,hiddenAt=0,pinBuf='',pinFails=0,pinCooldown=0;
+const sha=async s=>crypto.subtle?[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join(''):sha256js(s);
+// Pure-JS SHA-256 fallback for non-secure contexts (e.g. opening the file directly).
+function sha256js(str){
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const b=[...new TextEncoder().encode(str)],l=b.length*8;b.push(0x80);while(b.length%64!==56)b.push(0);
+  for(let i=7;i>=0;i--)b.push(Math.floor(l/2**(i*8))&255);
+  let H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const r=(x,n)=>(x>>>n)|(x<<(32-n));
+  for(let o=0;o<b.length;o+=64){const w=new Array(64);
+    for(let i=0;i<16;i++)w[i]=(b[o+i*4]<<24)|(b[o+i*4+1]<<16)|(b[o+i*4+2]<<8)|b[o+i*4+3];
+    for(let i=16;i<64;i++){const s0=r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3),s1=r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)|0}
+    let [a,bb,c,d,e,f,g,h]=H;
+    for(let i=0;i<64;i++){const t1=(h+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+K[i]+w[i])|0,t2=((r(a,2)^r(a,13)^r(a,22))+((a&bb)^(a&c)^(bb&c)))|0;h=g;g=f;f=e;e=(d+t1)|0;d=c;c=bb;bb=a;a=(t1+t2)|0}
+    H=H.map((v,i)=>(v+[a,bb,c,d,e,f,g,h][i])|0);}
+  return H.map(v=>(v>>>0).toString(16).padStart(8,'0')).join('');
+}
+const rand=n=>crypto.getRandomValues(new Uint8Array(n));
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const bioAvailable=()=>window.PublicKeyCredential&&isSecureContext&&location.protocol==='https:';
+function showLock(){
+  if(!LOCK)return;locked=true;pinBuf='';
+  let el=$('#lockScr');if(!el){el=document.createElement('div');el.id='lockScr';document.body.appendChild(el)}
+  el.innerHTML=`<div style="position:fixed;inset:0;z-index:100;background:var(--void);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:30px">
+    <div class="brand">ASC<span>E</span>ND</div><div class="muted" id="lockMsg">Enter your PIN</div>
+    <div class="row" id="pinDots" style="gap:14px">${[0,1,2,3].map(()=>'<span style="width:14px;height:14px;border-radius:50%;border:1.5px solid var(--amber)"></span>').join('')}</div>
+    <div style="display:grid;grid-template-columns:repeat(3,72px);gap:14px">${[1,2,3,4,5,6,7,8,9,'bio',0,'del'].map(k=>k==='bio'?(LOCK.bio&&bioAvailable()?`<button class="btn ghost" style="height:72px;border-radius:50%;padding:0" onclick="bioUnlock()" aria-label="Face ID or fingerprint"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9 10v1M15 10v1M12 10v3h-1M9.5 16c1.5 1 3.5 1 5 0"/></svg></button>`:'<span></span>'):`<button class="btn ghost" style="height:72px;border-radius:50%;font-size:24px;padding:0" onclick="pinKey('${k}')">${k==='del'?'⌫':k}</button>`).join('')}</div></div>`;
+  if(LOCK.bio&&bioAvailable())setTimeout(bioUnlock,250);
+}
+function unlock(){locked=false;$('#lockScr')?.remove();document.body.classList.remove('veil')}
+async function pinKey(k){
+  if(Date.now()<pinCooldown){$('#lockMsg').textContent=`Too many tries — wait ${Math.ceil((pinCooldown-Date.now())/1000)}s`;return}
+  if(k==='del')pinBuf=pinBuf.slice(0,-1);else if(pinBuf.length<4)pinBuf+=k;
+  document.querySelectorAll('#pinDots span').forEach((s,i)=>s.style.background=i<pinBuf.length?'var(--amber)':'transparent');
+  if(pinBuf.length===4){
+    if(await sha(LOCK.salt+pinBuf)===LOCK.hash){pinFails=0;unlock()}
+    else{pinFails++;pinBuf='';if(pinFails>=5){pinCooldown=Date.now()+30000;pinFails=0}
+      $('#lockMsg').textContent='Wrong PIN';const d=$('#pinDots');d.animate([{transform:'translateX(-8px)'},{transform:'translateX(8px)'},{transform:'none'}],{duration:260});
+      setTimeout(()=>document.querySelectorAll('#pinDots span').forEach(s=>s.style.background='transparent'),150)}
+  }
+}
+async function bioUnlock(){
+  try{await navigator.credentials.get({publicKey:{challenge:rand(32),allowCredentials:[{type:'public-key',id:unb64(LOCK.bio)}],userVerification:'required',timeout:60000}});unlock()}
+  catch{const m=$('#lockMsg');if(m)m.textContent='Use your PIN'}
+}
+async function setPin(){
+  const a=$('#pinNew').value.trim(),b=$('#pinNew2').value.trim();
+  if(!/^\d{4}$/.test(a)){toast('PIN must be 4 digits');return}if(a!==b){toast("PINs don't match");return}
+  const salt=b64(rand(16));LOCK={salt,hash:await sha(salt+a),bio:null};LS.set('lock',LOCK);toast('App lock on');renderMe();
+}
+async function removePin(){
+  const a=$('#pinOld').value.trim();if(await sha(LOCK.salt+a)!==LOCK.hash){toast('Wrong current PIN');return}
+  LOCK=null;localStorage.removeItem('ascend.lock');toast('App lock removed');renderMe();
+}
+async function enableBio(){
+  try{const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:'ASCEND'},user:{id:rand(16),name:'ascend',displayName:'ASCEND'},
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
+    LOCK.bio=b64(c.rawId);LS.set('lock',LOCK);toast('Face ID / fingerprint on');renderMe()}catch(e){toast('Could not set up — your device may not support it here')}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!LOCK)return;
+  if(document.hidden){hiddenAt=Date.now();document.body.classList.add('veil')}
+  else if(!locked){if(Date.now()-hiddenAt>30000)showLock();else document.body.classList.remove('veil')}
+});
+
+/* ================================================================
+   2. GUIDED CAMERA + BEFORE/AFTER SLIDER
+   ================================================================ */
+let camStream=null,camFacing='user',camTimer=0,camShots=0;
+const GUIDE_FACE=['face','skin','style','hair'],GUIDE_BODY=['physique','frame'];
+function guideSVG(){
+  if(GUIDE_FACE.includes(scanCat))return `<svg viewBox="0 0 100 140" preserveAspectRatio="xMidYMid meet" style="position:absolute;inset:0;width:100%;height:100%"><ellipse cx="50" cy="66" rx="27" ry="36" fill="none" stroke="rgba(246,199,125,.85)" stroke-width=".7" stroke-dasharray="2 1.5"/><line x1="26" y1="58" x2="74" y2="58" stroke="rgba(246,199,125,.6)" stroke-width=".4"/><line x1="50" y1="28" x2="50" y2="104" stroke="rgba(246,199,125,.35)" stroke-width=".3"/><text x="50" y="125" fill="#f6c77d" font-size="4" text-anchor="middle" font-family="Inter">Eyes on the line · face fills the oval · look straight</text></svg>`;
+  if(GUIDE_BODY.includes(scanCat))return `<svg viewBox="0 0 100 180" preserveAspectRatio="xMidYMid meet" style="position:absolute;inset:0;width:100%;height:100%"><line x1="15" y1="16" x2="85" y2="16" stroke="rgba(246,199,125,.8)" stroke-width=".5"/><line x1="15" y1="168" x2="85" y2="168" stroke="rgba(246,199,125,.8)" stroke-width=".5"/><line x1="50" y1="10" x2="50" y2="172" stroke="rgba(246,199,125,.35)" stroke-width=".3" stroke-dasharray="2 2"/>
+    <path d="M50 17c-5 0-7 4-7 8s3 8 7 8 7-4 7-8-2-8-7-8zM38 38c-6 1-8 4-9 9l-3 30 4 1 5-27 1 30-2 40 1 45h6l3-45 2-28 2 28 3 45h6l1-45-2-40 1-30 5 27 4-1-3-30c-1-5-3-8-9-9z" fill="none" stroke="rgba(246,199,125,.55)" stroke-width=".5"/><text x="50" y="177" fill="#f6c77d" font-size="3.6" text-anchor="middle" font-family="Inter">Head at top line · feet at bottom line · phone vertical</text></svg>`;
+  return `<svg viewBox="0 0 100 140" style="position:absolute;inset:0;width:100%;height:100%"><rect x="12" y="30" width="76" height="70" rx="4" fill="none" stroke="rgba(246,199,125,.8)" stroke-width=".6" stroke-dasharray="2 1.5"/><text x="50" y="112" fill="#f6c77d" font-size="4" text-anchor="middle" font-family="Inter">Fill the frame · avoid glare</text></svg>`;
+}
+async function openCam(){
+  if(!navigator.mediaDevices?.getUserMedia){$('#camIn').click();return}
+  camFacing=GUIDE_FACE.includes(scanCat)?'user':'environment';camShots=0;camTimer=GUIDE_BODY.includes(scanCat)?5:0;
+  const ov=document.createElement('div');ov.id='cam';
+  ov.innerHTML=`<div style="position:fixed;inset:0;z-index:85;background:#000">
+    <video id="camVid" playsinline muted style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video>
+    <div id="camGuide" style="position:absolute;inset:0;pointer-events:none">${guideSVG()}</div>
+    <div id="camCount" class="display" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:120px;color:var(--amber2);pointer-events:none"></div>
+    <div style="position:absolute;left:0;right:0;bottom:calc(26px + var(--safe-b));display:flex;justify-content:space-around;align-items:center">
+      <button class="btn ghost" onclick="closeCam()">Done <span id="camN"></span></button>
+      <button onclick="camShoot()" aria-label="Take photo" style="width:74px;height:74px;border-radius:50%;border:4px solid #fff;background:rgba(232,166,74,.85)"></button>
+      <div style="display:flex;flex-direction:column;gap:8px"><button class="btn ghost" style="padding:9px 12px" onclick="camFlip()">Flip</button><button class="btn ghost" style="padding:9px 12px" id="camT" onclick="camTimer=camTimer?0:5;this.textContent=camTimer?'5s':'Timer'">${camTimer?'5s':'Timer'}</button></div></div></div>`;
+  document.body.appendChild(ov);await camStart();
+}
+async function camStart(){
+  camStream?.getTracks().forEach(t=>t.stop());
+  try{camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:camFacing,width:{ideal:1920},height:{ideal:1920}},audio:false});
+    const v=$('#camVid');v.srcObject=camStream;v.style.transform=camFacing==='user'?'scaleX(-1)':'none';await v.play()}
+  catch(e){closeCam();toast(e.name==='NotAllowedError'?'Camera permission denied':'Camera unavailable — using the system camera');$('#camIn').click()}
+}
+function camFlip(){camFacing=camFacing==='user'?'environment':'user';camStart()}
+async function camShoot(){
+  const v=$('#camVid');if(!v?.videoWidth)return;
+  for(let i=camTimer;i>0;i--){$('#camCount').textContent=i;await new Promise(r=>setTimeout(r,1000))}$('#camCount').textContent='';
+  const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+  v.animate([{opacity:.2},{opacity:1}],{duration:250});
+  c.toBlob(b=>{addFiles([new File([b],'cam.jpg',{type:'image/jpeg'})]);camShots++;$('#camN').textContent=`(${camShots})`;if(pending.length>=4)closeCam()},'image/jpeg',.92);
+}
+function closeCam(){camStream?.getTracks().forEach(t=>t.stop());camStream=null;$('#cam')?.remove()}
+
+let cmp={a:null,b:null,i:0};
+function compareCard(list){
+  const ws=list.filter(s=>s.photos?.length);if(ws.length<2)return list.length>=2?`<div class="card"><h3>Before / after</h3><p class="muted">Comparisons need progress photos — keep "Save progress photos" on in Me, then scan again.</p></div>`:'';
+  const A=ws.find(s=>s.id===cmp.a)||ws[ws.length-1],B=ws.find(s=>s.id===cmp.b)||ws[0];
+  const n=Math.min(A.photos.length,B.photos.length),i=Math.min(cmp.i,n-1);
+  const opt=sel=>ws.map(s=>`<option value="${s.id}" ${s.id===sel.id?'selected':''}>${fmtDate(s.date)} · ${s.result.score.toFixed(1)}</option>`).join('');
+  const dlt=B.result.score-A.result.score,days=Math.round((B.date-A.date)/864e5);
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h3>Before / after</h3><span style="font-weight:700;color:${dlt>=0?'var(--good)':'var(--bad)'}">${dlt>=0?'+':''}${dlt.toFixed(1)} in ${days}d</span></div>
+    <div class="grid2" style="margin:6px 0 10px"><select class="i" onchange="cmp.a=this.value;renderLog()">${opt(A)}</select><select class="i" onchange="cmp.b=this.value;renderLog()">${opt(B)}</select></div>
+    <div id="cmpBox" style="position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:3/4;touch-action:none">
+      <img src="${B.photos[i]}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain">
+      <img id="cmpA" src="${A.photos[i]}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;clip-path:inset(0 50% 0 0)">
+      <div id="cmpLine" style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--amber2);box-shadow:0 0 12px var(--amber)"></div>
+      <span class="chip" style="position:absolute;left:8px;top:8px;background:rgba(0,0,0,.6)">Before</span><span class="chip" style="position:absolute;right:8px;top:8px;background:rgba(0,0,0,.6)">After</span></div>
+    <input type="range" min="0" max="100" value="50" style="width:100%;margin-top:10px;accent-color:var(--amber)" oninput="$('#cmpA').style.clipPath='inset(0 '+(100-this.value)+'% 0 0)';$('#cmpLine').style.left=this.value+'%'">
+    ${n>1?`<div class="chips" style="margin-top:6px">${Array.from({length:n},(_,k)=>`<button class="chip" style="${k===i?'border-color:var(--amber);color:var(--amber2)':''}" onclick="cmp.i=${k};renderLog()">Photo ${k+1}</button>`).join('')}</div>`:''}</div>`;
+}
+
+/* ================================================================
+   3. BODY LOG — US Navy circumference body-fat method (Hodgdon & Beckett)
+   ================================================================ */
+let BODY=LS.get('body',[]);
+function navyBF(e){
+  const h=+P.height/2.54,w=+e.waist/2.54,n=+e.neck/2.54,hip=+e.hip/2.54;
+  if(!h||!w||!n)return null;
+  let bf;
+  if(P.sex==='female'){if(!hip||w+hip-n<=0)return null;bf=163.205*Math.log10(w+hip-n)-97.684*Math.log10(h)-78.387}
+  else{if(w-n<=0)return null;bf=86.010*Math.log10(w-n)-70.041*Math.log10(h)+36.76}
+  return Math.max(2,Math.min(60,+bf.toFixed(1)));
+}
+function bodyCard(){
+  const l=BODY[BODY.length-1],f=BODY[0],bf=l&&navyBF(l),bf0=f&&navyBF(f);
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div><div class="eyebrow">Body</div>
+      <div class="display" style="font-size:26px">${bf!=null?`${bf}% body fat`:l?`${l.weight||'—'} kg`:'No measurements yet'}</div>
+      <div class="tiny">${l?`${l.weight?l.weight+' kg · ':''}waist ${l.waist||'—'} cm · ${fmtDate(l.date)}${BODY.length>1&&bf!=null&&bf0!=null?` · <b style="color:${bf<=bf0?'var(--good)':'var(--bad)'}">${(bf-bf0>0?'+':'')+(bf-bf0).toFixed(1)}%</b> since start`:''}`:'Weekly tape measurements give a real body-fat number.'}</div></div>
+    <button class="btn ghost" onclick="openBodyLog()">Log</button></div></div>`;
+}
+function openBodyLog(){
+  const l=BODY[BODY.length-1]||{};const fem=P.sex==='female';
+  $('#sheetIn').innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:16px"><button class="btn ghost" onclick="closeSheet()">Back</button><span class="tiny">${fmtDate(Date.now())}</span></div>
+    <div class="eyebrow">Body log</div><h2 class="display" style="font-size:30px;margin-bottom:6px">Measure</h2>
+    <p class="muted">Same time each week: morning, after the toilet, before food. Tape snug, not tight.</p>
+    <div class="card" style="margin-top:12px">
+      <label class="f">Weight (kg)</label><input class="i" id="b_weight" type="number" inputmode="decimal" value="${esc(l.weight||P.weight||'')}">
+      <label class="f">Waist (cm) — ${fem?'narrowest point':'at the navel, relaxed'}</label><input class="i" id="b_waist" type="number" inputmode="decimal" value="${esc(l.waist||'')}">
+      <label class="f">Neck (cm) — just below the Adam's apple</label><input class="i" id="b_neck" type="number" inputmode="decimal" value="${esc(l.neck||'')}">
+      ${fem?`<label class="f">Hips (cm) — widest point</label><input class="i" id="b_hip" type="number" inputmode="decimal" value="${esc(l.hip||'')}">`:''}
+      ${!P.height?'<p class="tiny" style="margin-top:10px;color:var(--bad)">Add your height in Me to calculate body fat.</p>':''}
+      <button class="btn primary block" style="margin-top:14px" onclick="saveBody()">Save</button></div>
+    <p class="tiny">US Navy circumference method (Hodgdon &amp; Beckett). Typically within ±3–4% of a DEXA scan — track the trend, not the single number.</p>`;
+  $('#sheet').classList.add('open');document.body.style.overflow='hidden';
+}
+function saveBody(){
+  const e={date:Date.now()};['weight','waist','neck','hip'].forEach(k=>{const el=$('#b_'+k);if(el&&el.value)e[k]=+el.value});
+  if(!e.weight&&!e.waist){toast('Enter at least weight or waist');return}
+  const t=today();BODY=BODY.filter(x=>new Date(x.date).toISOString().slice(0,10)!==t);BODY.push(e);LS.set('body',BODY);
+  if(e.weight){P.weight=String(e.weight);LS.set('profile',P)}
+  const bf=navyBF(e);toast(bf!=null?`Saved — ${bf}% body fat`:'Saved');closeSheet();
+}
+function lineChart(vals,color='var(--amber)'){
+  if(vals.length<2)return '';const w=320,hh=80,mn=Math.min(...vals),mx=Math.max(...vals),r=mx-mn||1;
+  const pts=vals.map((v,i)=>[(i/(vals.length-1))*w,hh-((v-mn)/r)*hh]);
+  return `<svg viewBox="-4 -6 ${w+8} ${hh+12}" style="width:100%;height:90px"><path d="${pts.map((p,i)=>(i?'L':'M')+p.join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>${pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="var(--amber2)"/>`).join('')}</svg>`;
+}
+function bodyLogView(){
+  if(!BODY.length)return `<div class="card"><p class="muted">No body measurements yet.</p><button class="btn primary block" style="margin-top:12px" onclick="openBodyLog()">Log measurements</button></div>`;
+  const bfs=BODY.map(navyBF).filter(v=>v!=null),ws=BODY.map(e=>e.weight).filter(Boolean),wa=BODY.map(e=>e.waist).filter(Boolean);
+  const blk=(t,arr,u)=>arr.length?`<div class="card"><div class="row" style="justify-content:space-between"><h3>${t}</h3><span><b>${arr[arr.length-1]}${u}</b>${arr.length>1?` <span class="tiny">(${(arr[arr.length-1]-arr[0]>0?'+':'')+(arr[arr.length-1]-arr[0]).toFixed(1)})</span>`:''}</span></div>${lineChart(arr)}</div>`:'';
+  return blk('Body fat',bfs,'%')+blk('Weight',ws,' kg')+blk('Waist',wa,' cm')+
+    `<button class="btn primary block" style="margin-bottom:14px" onclick="openBodyLog()">Log measurements</button>`+
+    BODY.slice().reverse().map(e=>`<div class="hist"><div class="x"><span class="tiny">${fmtDate(e.date)}</span><b>${e.weight?e.weight+' kg · ':''}waist ${e.waist||'—'} · neck ${e.neck||'—'}${e.hip?' · hips '+e.hip:''}</b></div><div class="sc" style="font-size:20px">${navyBF(e)??'—'}${navyBF(e)!=null?'%':''}</div><button class="tiny" onclick="BODY=BODY.filter(x=>x.date!==${e.date});LS.set('body',BODY);renderLog()">✕</button></div>`).join('');
+}
+function bodyText(){const l=BODY[BODY.length-1];if(!l)return '';const bf=navyBF(l);return `Latest tape measurements (${fmtDate(l.date)}): ${l.weight?l.weight+' kg, ':''}waist ${l.waist||'?'} cm, neck ${l.neck||'?'} cm${l.hip?`, hips ${l.hip} cm`:''}${bf!=null?` → US Navy body fat ≈ ${bf}% (±3–4%)`:''}.${BODY.length>1&&navyBF(BODY[0])!=null&&bf!=null?` Started at ${navyBF(BODY[0])}% on ${fmtDate(BODY[0].date)}.`:''}`}
+
+/* ================================================================
+   4. DAILY NUTRITION — totals from today's meal scans vs targets
+   ================================================================ */
+function targets(){
+  const w=+P.weight,h=+P.height,a=+P.age;if(!w||!h||!a)return null;
+  const bmr=10*w+6.25*h-5*a+(P.sex==='female'?-161:5);
+  const f={none:1.35,beginner:1.5,intermediate:1.6,advanced:1.7}[P.training]||1.5;
+  return {kcal:Math.round(bmr*f/10)*10,protein:Math.round(w*1.6),proteinHi:Math.round(w*2.2)};
+}
+function todayMeals(){const t=today();return SCANS.filter(s=>s.cat==='food'&&s.result?.nutrition&&new Date(s.date).toISOString().slice(0,10)===t)}
+function fuelCard(){
+  const m=todayMeals(),T=targets(),sum=k=>Math.round(m.reduce((a,s)=>a+(+s.result.nutrition[k]||0),0));
+  const kc=sum('kcal'),pr=sum('protein'),cb=sum('carbs'),ft=sum('fat');
+  const bar=(v,t,c)=>`<div class="tile bar" style="height:6px;margin:6px 0 2px;padding:0;border:0;border-radius:6px;background:rgba(255,255,255,.07)"><i style="display:block;height:100%;border-radius:6px;width:${t?Math.min(100,v/t*100):0}%;background:${c}"></i></div>`;
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div class="eyebrow">Fuel today</div><button class="btn ghost" style="padding:8px 12px" onclick="startScan('food')">+ Meal</button></div>
+    <div class="grid2" style="margin-top:8px">
+      <div><div class="display" style="font-size:26px">${kc}<span class="tiny"> / ${T?'~'+T.kcal:'—'} kcal</span></div>${bar(kc,T?.kcal,'linear-gradient(90deg,var(--ember),var(--amber2))')}</div>
+      <div><div class="display" style="font-size:26px">${pr}g<span class="tiny"> / ${T?T.protein+'–'+T.proteinHi:'—'}g protein</span></div>${bar(pr,T?.protein,'var(--good)')}</div></div>
+    <div class="tiny" style="margin-top:6px">${m.length} meal${m.length===1?'':'s'} scanned · carbs ${cb}g · fat ${ft}g${T?' · kcal target is estimated maintenance (Mifflin-St Jeor)':' · add age, height & weight in Me for targets'}${isMinor()?' · still growing: don\'t under-eat':''}</div></div>`;
+}
+
+/* ================================================================
+   5. PRAYER TIMES — Aladhan API (api.aladhan.com). Only your city/country is sent.
+   ================================================================ */
+let PR=LS.get('prayer',{city:'',country:'Ireland',method:3,school:0});
+const PRAYERS=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
+let PT=LS.get('ptimes',null),ptLoading=false;
+async function loadPrayerTimes(force){
+  if(!PR.city)return;const t=today(),key=`${PR.city}|${PR.country}|${PR.method}|${PR.school}`;
+  if(!force&&PT&&PT.date===t&&PT.key===key)return;
+  if(ptLoading)return;ptLoading=true;
+  try{const [y,m,d]=t.split('-');
+    const r=await fetch(`https://api.aladhan.com/v1/timingsByCity/${d}-${m}-${y}?city=${encodeURIComponent(PR.city)}&country=${encodeURIComponent(PR.country)}&method=${PR.method}&school=${PR.school}&latitudeAdjustmentMethod=3`);
+    const j=await r.json();if(j.code!==200)throw new Error(j.data||'not found');
+    PT={date:t,key,t:Object.fromEntries(['Fajr','Sunrise',...PRAYERS.slice(1)].map(k=>[k,j.data.timings[k].slice(0,5)]))};LS.set('ptimes',PT);
+  }catch(e){toast('Prayer times: city not found or offline')}
+  ptLoading=false;if(VIEW==='home')renderHome();
+}
+function nextPrayer(){
+  if(!PT||PT.date!==today())return null;const now=new Date(),mins=now.getHours()*60+now.getMinutes();
+  for(const p of PRAYERS){const [h,m]=PT.t[p].split(':').map(Number),v=h*60+m;if(v>mins)return {p,in:v-mins}}return null;
+}
+function prayerCard(){
+  if(!PR.city)return `<div class="card"><div class="eyebrow">Salah</div><p class="muted" style="margin:6px 0 10px">Add your city to get today's prayer times and build your routine around them.</p><button class="btn ghost block" onclick="go('me');setTimeout(()=>$('#pr_city')?.focus(),300)">Set city</button></div>`;
+  if(!PT||PT.date!==today()){loadPrayerTimes();return `<div class="card"><div class="eyebrow">Salah</div><p class="muted">Loading prayer times for ${esc(PR.city)}…</p></div>`}
+  const d=today(),done=H.log[d]||[],nx=nextPrayer();
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div class="eyebrow">Salah · ${esc(PR.city)}</div><span class="tiny">${nx?`${nx.p} in ${Math.floor(nx.in/60)?Math.floor(nx.in/60)+'h ':''}${nx.in%60}m`:'Isha passed'}</span></div>
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px">${PRAYERS.map(p=>{const on=done.includes('p_'+p),isN=nx?.p===p;
+      return `<button onclick="togglePrayer('${p}')" style="padding:10px 2px;border-radius:12px;border:1px solid ${isN?'var(--amber)':'var(--line)'};background:${on?'rgba(232,166,74,.16)':'var(--glass)'};text-align:center">
+        <div class="tiny" style="color:${on?'var(--amber2)':'var(--dim)'}">${p}</div><div style="font-weight:600;font-size:14px">${PT.t[p]}</div><div style="height:14px;margin-top:2px">${on?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e8a64a" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg>':''}</div></button>`}).join('')}</div>
+    <div class="tiny" style="margin-top:8px">Sunrise ${PT.t.Sunrise} · tap each prayer once prayed · times via Aladhan, method ${PR.method}${PR.school?' · Hanafi Asr':''}</div></div>`;
+}
+function togglePrayer(p){
+  const d=today();H.log[d]=H.log[d]||[];const k='p_'+p,i=H.log[d].indexOf(k);i>-1?H.log[d].splice(i,1):H.log[d].push(k);
+  const all=PRAYERS.every(x=>H.log[d].includes('p_'+x)),si=H.log[d].indexOf('salah');
+  if(all&&si<0)H.log[d].push('salah');if(!all&&si>-1)H.log[d].splice(si,1);
+  LS.set('habits',H);renderHome();
+}
+function savePrayer(){PR={city:$('#pr_city').value.trim(),country:$('#pr_country').value.trim()||'Ireland',method:+$('#pr_method').value,school:+$('#pr_school').value};LS.set('prayer',PR);PT=null;loadPrayerTimes(true);toast(PR.city?'Prayer settings saved':'Prayer times off')}
+setInterval(()=>{if(VIEW==='home'&&!locked&&PT&&!$('#sheet').classList.contains('open'))renderHome()},60000);
 
 /* ---------------- boot ---------------- */
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
@@ -1069,6 +1337,7 @@ document.addEventListener('paste',e=>{if(VIEW!=='scan')return;const f=[...e.clip
 (async()=>{
   try{await DB.open()}catch(e){DB.db=null}
   SCANS=await DB.all();
+  if(LOCK)showLock();
   go('home');
   if('serviceWorker' in navigator && location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();

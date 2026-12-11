@@ -216,7 +216,7 @@ const CATS = {
     prompt:`Assess hair: type (straight/wavy/curly/coily, thickness), density, hairline (estimate Norwood stage if male; note if mature hairline vs recession), crown, scalp condition (dandruff, oiliness), current cut and how well it suits the face shape, styling, beard/facial hair if visible. In "detected" include hair type, hairline stage, best-suited cut. Recommend specific cuts (with what to tell the barber), products (matte clay, sea-salt spray, etc.), wash frequency, scalp care. Any signs of thinning → see a GP/dermatologist early; describe options only as things a doctor can assess.`},
   physique:{label:'Physique',core:true,weight:1.3,hint:'Front, side, back. Relaxed and flexed. Same lighting each time so progress is comparable.',
     prompt:`Assess physique: estimated body-fat range, muscle development per region (shoulders/delts, chest, arms, back/lats, core, legs), V-taper (shoulder-to-waist), proportions and lagging parts, posture visible (anterior pelvic tilt, rounded shoulders, forward head). In "detected" include body-fat estimate, frame type, biggest lagging area. Give a training split (days/week, key compound lifts, sets x reps, progressive overload), daily calorie direction (cut/recomp/lean bulk with sensible rate), protein target in g/day from their weight (1.6–2.2 g/kg), steps, sleep. Natural only.`},
-  frame:{label:'Posture & Frame',core:true,weight:0.9,hint:'Full body standing relaxed: front and side, shoes off, camera at hip height.',
+  frame:{label:'Posture & Frame',core:true,weight:0.9,hint:'Full body, head to feet in frame, standing relaxed: 1 front + 1 side photo. Shoes off, fitted clothes, phone vertical at hip height.',
     prompt:`Assess posture and frame: forward head, rounded shoulders, kyphosis, anterior/posterior pelvic tilt, scoliosis signs, knee/foot alignment, how tall they present versus could present, shoulder width relative to hips. In "detected" include main posture fault and how much apparent height it may be costing (rough, honest). Height & bone mass: be honest — once growth plates close height doesn't increase; what helps is posture correction, core/back strength, and body composition. For bone mass give evidence-based levers: heavy resistance training and impact work, adequate calcium (food first), vitamin D (Irish winters — suggest discussing D3 with a pharmacist/GP), protein, not smoking/vaping, sleep. Include specific corrective exercises (e.g. chin tucks, face pulls, dead hangs, glute bridges, hip flexor stretches) with sets/reps.`},
   style:{label:'Style & Colour',core:true,weight:0.8,hint:'1 front-on face photo in natural daylight (no filter, no makeup) + 1 full-body photo of a usual outfit.',
     prompt:`Assess style, colouring and overall presentation:
@@ -380,9 +380,9 @@ function renderHome(){
 function toggleHabit(id){const d=today();H.log[d]=H.log[d]||[];const i=H.log[d].indexOf(id);i>-1?H.log[d].splice(i,1):H.log[d].push(id);LS.set('habits',H);renderHome()}
 
 let scanNote='',pendingProduct=null,pendingMetrics=null,metricsBusy=false;
-function resetPending(){pending=[];pendingProduct=null;pendingMetrics=null;scanNote=''}
+function resetPending(){pending=[];pendingProduct=null;pendingMetrics=null;pendingPose=null;scanNote=''}
 function startScan(cat){scanCat=cat;resetPending();go('scan')}
-function setCat(k){if(k!==scanCat){scanCat=k;pendingProduct=null;pendingMetrics=null;if(MEASURE(k)&&pending.length)runFaceMetrics()}renderScan()}
+function setCat(k){if(k!==scanCat){scanCat=k;pendingProduct=null;pendingMetrics=null;pendingPose=null;if(MEASURE(k)&&pending.length)runFaceMetrics();if(k==='frame'&&pending.length)runPoseMetrics()}renderScan()}
 function renderScan(){
   let html=`<div class="eyebrow">New scan</div><h2 class="display" style="font-size:32px;margin:2px 0 12px">What are we rating?</h2><div class="grid3" style="margin-bottom:14px">`;
   Object.keys(CATS).forEach(k=>html+=`<button class="tile cat ${k===scanCat?'on':''}" onclick="setCat('${k}')" style="padding:12px 10px">${svg(k)}<div class="t" style="margin-top:22px;font-size:11px">${CATS[k].label}</div></button>`);
@@ -390,13 +390,14 @@ function renderScan(){
     <div class="drop" style="margin-top:14px"><div class="row" style="justify-content:center;gap:10px">
       <button class="btn ghost" onclick="$('#camIn').click()">Camera</button><button class="btn ghost" onclick="$('#fileIn').click()">Upload photos</button></div>
       <div class="tiny" style="margin-top:10px">Up to 4 photos. Resized on your phone before sending.</div>
-      <div class="thumbs" id="thumbs">${pending.map((p,i)=>`<div class="th"><img src="${p.thumb}"><button onclick="pending.splice(${i},1);if(MEASURE(scanCat))runFaceMetrics();renderScan()">×</button></div>`).join('')}</div></div>
+      <div class="thumbs" id="thumbs">${pending.map((p,i)=>`<div class="th"><img src="${p.thumb}"><button onclick="pending.splice(${i},1);if(MEASURE(scanCat))runFaceMetrics();if(scanCat==='frame')runPoseMetrics();renderScan()">×</button></div>`).join('')}</div></div>
     ${scanCat==='product'?`<div class="row" style="margin-top:12px"><button class="btn ghost" onclick="openScanner()" style="flex:none">${BARCODE_SVG} Barcode</button>
       <input class="i" id="bcIn" inputmode="numeric" placeholder="or type the number" onkeydown="if(event.key==='Enter')lookupBarcode(this.value)"><button class="btn ghost" style="flex:none" onclick="lookupBarcode($('#bcIn').value)">Go</button></div>
       ${pendingProduct?productCard(pendingProduct,true):''}`:''}
     ${MEASURE(scanCat)?`<div class="tiny" style="margin-top:12px">${metricsBusy?'Measuring your face on-device…':pendingMetrics?.ok?`Measured ${pendingMetrics.items.length} ratios on-device from photo ${pendingMetrics.photo+1}. They'll be sent with your scan.`:pendingMetrics?.error?`Measurements: ${esc(pendingMetrics.error)}`:'A front-on photo also gets 12 on-device landmark measurements vs population norms.'}</div>`:''}
+    ${scanCat==='frame'?`<div class="tiny" style="margin-top:12px">${poseBusy?'Measuring your posture on-device…':pendingPose?.ok?`Measured ${pendingPose.views.length} view${pendingPose.views.length>1?'s':''} on-device (${pendingPose.views.map(v=>v.view).join(' + ')}). They'll be sent with your scan.`:pendingPose?.error?`Posture: ${esc(pendingPose.error)}`:'Front + side full-body photos also get on-device posture angles.'}</div>`:''}
     <label class="f">Context (optional)</label><textarea class="i" id="scanNote" oninput="scanNote=this.value" placeholder="${scanCat==='food'?'e.g. chicken from local takeaway, large portion':scanCat==='product'?'e.g. moisturiser I use twice daily':'e.g. what bothers you most, current routine'}">${esc(scanNote)}</textarea>
-    <button class="btn primary block" style="margin-top:14px" onclick="runScan()" ${(pending.length||pendingProduct||scanCat==='food'||scanCat==='product')&&!metricsBusy?'':'disabled'}>Analyse — no sugarcoating</button>
+    <button class="btn primary block" style="margin-top:14px" onclick="runScan()" ${(pending.length||pendingProduct||scanCat==='food'||scanCat==='product')&&!metricsBusy&&!poseBusy?'':'disabled'}>Analyse — no sugarcoating</button>
     <p class="tiny" style="margin-top:10px">Full photos are never stored — only a small thumbnail stays on this device.</p></div>`;
   $('#v-scan').innerHTML=html;
 }
@@ -406,6 +407,7 @@ async function addFiles(files){
   }
   renderScan();
   if(MEASURE(scanCat))runFaceMetrics();
+  if(scanCat==='frame')runPoseMetrics();
   if(scanCat==='product'&&!pendingProduct)tryDecodeFromPhotos();
 }
 function loadImg(f){return new Promise((res,rej)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{res(i);URL.revokeObjectURL(u)};i.onerror=rej;i.src=u})}
@@ -490,18 +492,19 @@ async function runScan(){
   if(!S.key){toast('Add your Anthropic API key first');go('me');return}
   const note=scanNote.trim();
   const cat=scanCat;
-  const product=cat==='product'?pendingProduct:null, metrics=MEASURE(cat)&&pendingMetrics?.ok?pendingMetrics:null;
+  const product=cat==='product'?pendingProduct:null, metrics=MEASURE(cat)&&pendingMetrics?.ok?pendingMetrics:null, pose=cat==='frame'&&pendingPose?.ok?pendingPose:null;
   if(!pending.length&&!note&&!product){toast('Add a photo, barcode or description');return}
   loading(true,`Analysing ${CATS[cat].label.toLowerCase()}`,'Running a full assessment. Up to a minute.');
   try{
     const prev=latest(cat);
     const content=[...pending.map(p=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:p.data}})),
-      {type:'text',text:`Analyse my ${CATS[cat].label.toLowerCase()}.${note?`\nContext from me: ${note}`:''}${prev?`\nMy previous ${CATS[cat].label} score was ${prev.result.score} on ${fmtDate(prev.date)} (headline: "${prev.result.headline}"). Note progress or regression honestly.`:''}${product?'\n\n'+productText(product):''}${metrics?'\n\n'+metricsText(metrics):''}`}];
+      {type:'text',text:`Analyse my ${CATS[cat].label.toLowerCase()}.${note?`\nContext from me: ${note}`:''}${prev?`\nMy previous ${CATS[cat].label} score was ${prev.result.score} on ${fmtDate(prev.date)} (headline: "${prev.result.headline}"). Note progress or regression honestly.`:''}${product?'\n\n'+productText(product):''}${metrics?'\n\n'+metricsText(metrics):''}${pose?'\n\n'+poseText(pose):''}`}];
     const {text}=await claude({system:systemPrompt(cat),messages:[{role:'user',content}],output_config:{format:{type:'json_schema',schema:SCHEMA}}});
     const result=parseJSON(text);
     result.score=+(+result.score).toFixed(1);result.potential=+(+result.potential).toFixed(1);
     const scan={id:'s'+Date.now(),cat,date:Date.now(),note,thumbs:pending.map(p=>p.thumb),result};
     if(product)scan.product=product;
+    if(pose)scan.pose=pose;
     if(metrics){const {img,...m}=metrics;scan.metrics=m}
     await DB.put(scan);SCANS.unshift(scan);resetPending();
     loading(false);openScan(scan.id);
@@ -514,11 +517,74 @@ async function runScan(){
    ================================================================ */
 const BARCODE_SVG='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5v14M7 5v14M10 5v14M14 5v14M16 5v14M20 5v14"/></svg>';
 const ZXING='https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/zxing-browser.min.js';
-// Locally-known doubtful/haram additives (source-dependent). Shown instantly; Claude does the full review.
-const E_FLAGS={E120:'Carmine/cochineal (insect) — avoided by most',E441:'Gelatine — haram unless halal-certified source',E422:'Glycerol — may be animal-derived',E470a:'Fatty-acid salts — may be animal-derived',E470b:'Fatty-acid salts — may be animal-derived',E471:'Mono/diglycerides — may be animal-derived',
-  E472a:'Fatty-acid esters — may be animal-derived',E472b:'Fatty-acid esters — may be animal-derived',E472c:'Fatty-acid esters — may be animal-derived',E472e:'Fatty-acid esters — may be animal-derived',E473:'Sucrose esters — may be animal-derived',E475:'Polyglycerol esters — may be animal-derived',
-  E476:'PGPR — usually plant (castor), verify',E477:'Propylene glycol esters — may be animal-derived',E481:'Sodium stearoyl lactylate — may be animal-derived',E482:'Calcium stearoyl lactylate — may be animal-derived',E491:'Sorbitan monostearate — may be animal-derived',
-  E542:'Bone phosphate — animal bone',E570:'Stearic acid — may be animal-derived',E572:'Magnesium stearate — may be animal-derived',E631:'Disodium inosinate — sometimes from meat/fish',E635:'Ribonucleotides — sometimes from meat/fish',E904:'Shellac (insect resin) — disputed',E920:'L-cysteine — may be from hair/feathers',E1510:'Ethanol'};
+// ASCEND halal additive table — compiled from public additive identity data (EU/UK FSA E-number lists)
+// and commonly cited certifier positions. Statuses are a pre-screen, not a fatwa.
+// x = haram/avoid, d = doubtful (source-dependent: check for halal cert or "vegetable origin"), c = generally fine but note
+const E_DB={
+E120:['x','Carmine / cochineal — crushed insects; avoided by most scholars and certifiers'],
+E441:['x','Gelatine — usually pork or non-halal beef; haram unless halal-certified or fish/plant'],
+E542:['x','Edible bone phosphate — animal bone of unknown slaughter'],
+E1510:['x','Ethanol — alcohol added as an ingredient'],
+E920:['x','L-cysteine — often from human hair or feathers; avoid unless certified synthetic/plant'],
+E921:['x','L-cystine — same sources as L-cysteine'],
+E910:['d','L-cysteine esters — same sourcing concern as E920'],
+E904:['d','Shellac — insect resin; many scholars permit, some avoid'],
+E153:['d','Vegetable carbon — can be bone char; check'],
+E1000:['d','Cholic acid — from animal bile'],
+E422:['d','Glycerol / glycerin — plant or animal fat; check source'],
+E430:['d','Polyoxyethylene (8) stearate — fatty acids may be animal'],
+E431:['d','Polyoxyethylene (40) stearate — fatty acids may be animal'],
+E432:['d','Polysorbate 20 — fatty acids may be animal'],
+E433:['d','Polysorbate 80 — fatty acids may be animal'],
+E434:['d','Polysorbate 40 — fatty acids may be animal'],
+E435:['d','Polysorbate 60 — fatty acids may be animal'],
+E436:['d','Polysorbate 65 — fatty acids may be animal'],
+E470a:['d','Sodium/potassium/calcium salts of fatty acids — may be animal fat'],
+E470b:['d','Magnesium salts of fatty acids — may be animal fat'],
+E471:['d','Mono- and diglycerides — very common; may be animal fat'],
+E472a:['d','Acetic esters of mono/diglycerides — may be animal fat'],
+E472b:['d','Lactic esters of mono/diglycerides — may be animal fat'],
+E472c:['d','Citric esters of mono/diglycerides — may be animal fat'],
+E472d:['d','Tartaric esters of mono/diglycerides — may be animal fat'],
+E472e:['d','DATEM — may be animal fat'],
+E472f:['d','Mixed esters of mono/diglycerides — may be animal fat'],
+E473:['d','Sucrose esters of fatty acids — may be animal fat'],
+E474:['d','Sucroglycerides — may be animal fat'],
+E475:['d','Polyglycerol esters — may be animal fat'],
+E477:['d','Propylene glycol esters — may be animal fat'],
+E478:['d','Lactylated fatty-acid esters — may be animal fat'],
+E479b:['d','Thermally oxidised soy oil with mono/diglycerides — check'],
+E481:['d','Sodium stearoyl lactylate — stearic acid may be animal'],
+E482:['d','Calcium stearoyl lactylate — stearic acid may be animal'],
+E483:['d','Stearyl tartrate — may be animal'],
+E491:['d','Sorbitan monostearate — may be animal'],
+E492:['d','Sorbitan tristearate — may be animal'],
+E493:['d','Sorbitan monolaurate — may be animal'],
+E494:['d','Sorbitan monooleate — may be animal'],
+E495:['d','Sorbitan monopalmitate — may be animal'],
+E570:['d','Stearic acid / fatty acids — plant or animal'],
+E572:['d','Magnesium stearate — plant or animal'],
+E627:['d','Disodium guanylate — sometimes from meat/fish (fish is halal)'],
+E631:['d','Disodium inosinate — often from meat or fish'],
+E635:['d','Disodium ribonucleotides — sometimes from meat'],
+E640:['d','Glycine — can be derived from gelatine'],
+E161g:['d','Canthaxanthin — often in a gelatine carrier'],
+E160a:['c','Beta-carotene — itself fine; sometimes in a gelatine carrier'],
+E322:['c','Lecithin — usually soy/sunflower (fine); egg-derived also fine'],
+E1518:['d','Triacetin — glycerol may be animal'],
+E966:['c','Lactitol — from whey; generally fine'],
+E913:['c','Lanolin — from sheep wool; generally considered permissible'],
+E901:['c','Beeswax — permissible'],
+E1105:['c','Lysozyme — from egg; permissible'],
+E476:['c','PGPR — normally castor oil based; fine'],
+E101:['c','Riboflavin — usually microbial; fine'],
+E101a:['d','Riboflavin-5′-phosphate — check carrier'],
+E270:['c','Lactic acid — usually plant fermentation; fine'],
+E1520:['c','Propylene glycol — synthetic; fine']
+};
+const E_LABEL={x:'HARAM / avoid',d:'Doubtful — check source',c:'Generally fine'};
+function eKey(s){const m=String(s).toUpperCase().match(/E?\s?-?(\d{3,4})([A-Z]?)/);return m?'E'+m[1]+m[2].toLowerCase():null}
+function eLookup(s){const k=eKey(s);if(!k)return null;return E_DB[k]?[k,...E_DB[k]]:E_DB[k.replace(/[a-z]$/,'')]?[k,...E_DB[k.replace(/[a-z]$/,'')]]:null}
 const WORD_FLAGS=/\b(gelatine?|pork|lard|bacon|ham|pancetta|wine|beer|rum|brandy|liqueur|alcohol|ethanol|carmine|cochineal|shellac|l-cysteine|collagen|lanolin|tallow|rennet)\b/gi;
 
 let scanStream=null,scanTimer=null,zxControls=null;
@@ -567,7 +633,7 @@ function summariseProduct(p,src,code){
   const additives=(p.additives_tags||[]).map(t=>t.replace(/^en:/,'').toUpperCase());
   const labels=(p.labels_tags||[]).map(t=>t.replace(/^[a-z]{2}:/,''));
   const flags=[];
-  additives.forEach(a=>{const k=a.replace(/[^A-Z0-9a-z]/g,'');const hit=E_FLAGS[k]||E_FLAGS[k.replace(/[a-z]$/,'')];if(hit)flags.push(`${a}: ${hit}`)});
+  const seen=new Set();[...additives,...(ing.match(/\bE\s?-?\d{3,4}[a-f]?\b/gi)||[])].forEach(a=>{const r=eLookup(a);if(r&&!seen.has(r[0])){seen.add(r[0]);if(r[1]!=='c')flags.push(`${r[0]} — ${E_LABEL[r[1]]}: ${r[2]}`)}});
   const words=[...new Set((ing.match(WORD_FLAGS)||[]).map(w=>w.toLowerCase()))];words.forEach(w=>flags.push(`Ingredient mentions "${w}"`));
   const num=v=>v==null||v===''?null:Math.round(+v*10)/10;
   return {code,source:src,name:p.product_name_en||p.product_name||'Unnamed product',brand:p.brands||'',qty:p.quantity||'',image:p.image_front_small_url||'',
@@ -630,10 +696,12 @@ const SHAPE_SHARE={Oval:49.0,Oblong:14.5,Square:14.3,Round:9.9,Heart:6.9,Diamond
 const SYM_PAIRS=[[33,263,'eye'],[133,362,'eye'],[159,386,'eye'],[145,374,'eye'],[107,336,'brow'],[105,334,'brow'],[70,300,'brow'],[129,358,'nose'],[61,291,'mouth'],[127,356,'jaw'],[234,454,'jaw'],[172,397,'jaw']];
 const SYM_W={eye:.25,brow:.15,nose:.10,mouth:.15,jaw:.35};
 
+let VISp=null;
+function getVision(){if(!VISp)VISp=(async()=>{const v=await import(MP+'/vision_bundle.mjs');return [v,await v.FilesetResolver.forVisionTasks(MP+'/wasm')]})().catch(e=>{VISp=null;throw e});return VISp}
 let FL=null,FLp=null;
 function getFaceLandmarker(){
   if(FL)return Promise.resolve(FL);
-  if(!FLp)FLp=(async()=>{const v=await import(MP+'/vision_bundle.mjs');const fs=await v.FilesetResolver.forVisionTasks(MP+'/wasm');
+  if(!FLp)FLp=(async()=>{const [v,fs]=await getVision();
     FL=await v.FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MP_MODEL,delegate:'CPU'},runningMode:'IMAGE',numFaces:1});return FL})().catch(e=>{FLp=null;throw e});
   return FLp;
 }
@@ -749,6 +817,98 @@ function metricsCard(m){
 }
 function bandPct(i,k){const n=NORMS.find(x=>x.id===i.id);return percentile(i.band[k],n.p).pct}
 
+/* ================================================================
+   POSTURE — MediaPipe Pose Landmarker (Apache-2.0), on-device.
+   Angles are ASCEND's own; thresholds are conventions, not clinical values.
+   Note: MediaPipe's shoulder point sits in front of the spine, so an upright
+   head-forward angle typically reads ~10–20°.
+   ================================================================ */
+const MP_POSE='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+const POSE_LINKS=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32],[7,11],[8,12]];
+let PL=null,PLp=null,pendingPose=null,poseBusy=false;
+function getPoseLandmarker(){
+  if(PL)return Promise.resolve(PL);
+  if(!PLp)PLp=(async()=>{const [v,fs]=await getVision();PL=await v.PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MP_POSE,delegate:'CPU'},runningMode:'IMAGE',numPoses:1});return PL})().catch(e=>{PLp=null;throw e});
+  return PLp;
+}
+const deg=r=>r*180/Math.PI;
+async function runPoseMetrics(){
+  if(!pending.length){pendingPose=null;renderScan();return}
+  poseBusy=true;renderScan();
+  try{
+    const pl=await getPoseLandmarker();const views=[];
+    pending.forEach((p,i)=>{const m=measurePose(pl,p.img);if(m){m.photo=i;m.overlay=drawPose(p.img,m);delete m.pts;views.push(m)}});
+    pendingPose=views.length?{ok:true,views}:{error:'no full body found — stand back so head to feet is in frame'};
+  }catch(e){pendingPose={error:'posture engine could not load (offline?) — scan will still work'}}
+  poseBusy=false;if(VIEW==='scan')renderScan();
+}
+function measurePose(pl,img){
+  const r=pl.detect(img),lm=r.landmarks?.[0];if(!lm)return null;
+  const W=img.naturalWidth||img.width,H=img.naturalHeight||img.height;
+  const pts=lm.map(p=>({x:p.x*W,y:p.y*H,v:p.visibility??1}));
+  const P=i=>pts[i],mid=(a,b)=>({x:(P(a).x+P(b).x)/2,y:(P(a).y+P(b).y)/2});
+  const sh=mid(11,12),hip=mid(23,24),torso=Math.hypot(sh.x-hip.x,sh.y-hip.y);
+  if(torso<20)return null;
+  const shW=Math.abs(P(11).x-P(12).x),feetVisible=Math.max(P(27).v,P(28).v)>0.5;
+  const side=shW/torso<0.38;
+  const m={view:side?'side':'front',fullBody:feetVisible,items:[],pts};
+  const add=(label,value,unit,verdict,note)=>m.items.push({label,value:+value.toFixed(1),unit,verdict,note});
+  if(side){
+    // Use whichever side faces the camera more.
+    const L=P(7).v+P(11).v+P(23).v>P(8).v+P(12).v+P(24).v;
+    const ear=P(L?7:8),s=P(L?11:12),h=P(L?23:24),k=P(L?25:26),a=P(L?27:28),nose=P(0);
+    const dir=Math.sign(nose.x-ear.x)||1; // +1 facing right
+    const fh=deg(Math.atan2((ear.x-s.x)*dir,s.y-ear.y));
+    add('Head forward angle',fh,'°',fh<=20?'good':fh<=30?'mild':'significant','ear ahead of shoulder vs vertical; ~10–20° is normal on this model');
+    const rs=(s.x-h.x)*dir/torso*100;
+    add('Shoulders ahead of hips',rs,'% torso',rs<=6?'good':rs<=12?'mild':'significant','rounded-shoulder / forward-lean indicator');
+    const lean=deg(Math.atan2((s.x-h.x)*dir,h.y-s.y));
+    add('Trunk lean',lean,'°',Math.abs(lean)<=6?'good':Math.abs(lean)<=12?'mild':'significant','shoulder–hip line vs vertical (+ = leaning forward)');
+    if(feetVisible){const leg=Math.hypot(h.x-a.x,h.y-a.y);const sway=(h.x-a.x)*dir/leg*100;
+      add('Hips ahead of ankles',sway,'% leg',Math.abs(sway)<=5?'good':Math.abs(sway)<=10?'mild':'significant','+ = hips pushed forward (sway-back pattern)');
+      const u={x:h.x-k.x,y:h.y-k.y},w={x:a.x-k.x,y:a.y-k.y};
+      const interior=deg(Math.acos(Math.max(-1,Math.min(1,(u.x*w.x+u.y*w.y)/(Math.hypot(u.x,u.y)*Math.hypot(w.x,w.y))))));
+      const kn=180-interior;
+      add('Knee bend',kn,'°',Math.abs(kn)<=8?'good':Math.abs(kn)<=15?'mild':'significant','0° = straight; hyperextension or bend both show here');}
+  }else{
+    const tilt=(a,b)=>{const A=P(a),B=P(b),l=A.x<B.x?A:B,r=A.x<B.x?B:A;return deg(Math.atan2(r.y-l.y,r.x-l.x))};
+    const st=tilt(11,12),ht=tilt(23,24),hd=tilt(7,8);
+    add('Shoulder tilt',st,'°',Math.abs(st)<=2?'good':Math.abs(st)<=4?'mild':'significant','+ = image-left shoulder higher; keep the phone level');
+    add('Hip tilt',ht,'°',Math.abs(ht)<=2?'good':Math.abs(ht)<=4?'mild':'significant','+ = image-left hip higher');
+    add('Head tilt',hd,'°',Math.abs(hd)<=3?'good':Math.abs(hd)<=6?'mild':'significant','ear line vs horizontal');
+    if(feetVisible){const an=mid(27,28),hgt=Math.abs(an.y-P(0).y);const shift=(sh.x-an.x)/hgt*100;
+      add('Lateral shift',shift,'% height',Math.abs(shift)<=2?'good':Math.abs(shift)<=4?'mild':'significant','shoulders vs ankles; uneven weight-bearing');}
+    const ratio=Math.hypot(P(11).x-P(12).x,P(11).y-P(12).y)/Math.hypot(P(23).x-P(24).x,P(23).y-P(24).y);
+    add('Shoulder-to-hip joint width',ratio,'×',ratio>=1.45?'good':ratio>=1.3?'mild':'significant','joint centres, not outer delts — a frame/V-taper indicator');
+  }
+  return m;
+}
+function drawPose(img,m){
+  const W=img.naturalWidth||img.width,H=img.naturalHeight||img.height,s=Math.min(1,520/Math.max(W,H));
+  const cv=document.createElement('canvas');cv.width=Math.round(W*s);cv.height=Math.round(H*s);const g=cv.getContext('2d');
+  g.drawImage(img,0,0,cv.width,cv.height);g.fillStyle='rgba(7,7,10,.4)';g.fillRect(0,0,cv.width,cv.height);
+  g.lineWidth=2.4;g.strokeStyle='rgba(232,166,74,.95)';g.lineCap='round';
+  POSE_LINKS.forEach(([a,b])=>{const A=m.pts[a],B=m.pts[b];if(A.v<.4||B.v<.4)return;g.beginPath();g.moveTo(A.x*s,A.y*s);g.lineTo(B.x*s,B.y*s);g.stroke()});
+  // Plumb line from ankle (side) or between ankles (front).
+  g.setLineDash([5,5]);g.strokeStyle='rgba(246,199,125,.6)';g.lineWidth=1.4;
+  const base=m.view==='side'?(m.pts[27].v>m.pts[28].v?m.pts[27]:m.pts[28]):{x:(m.pts[27].x+m.pts[28].x)/2,y:(m.pts[27].y+m.pts[28].y)/2};
+  g.beginPath();g.moveTo(base.x*s,base.y*s);g.lineTo(base.x*s,0);g.stroke();g.setLineDash([]);
+  g.fillStyle='#f6c77d';[0,7,8,11,12,23,24,25,26,27,28].forEach(i=>{const p=m.pts[i];if(p.v<.4)return;g.beginPath();g.arc(p.x*s,p.y*s,3.2,0,7);g.fill()});
+  return cv.toDataURL('image/jpeg',.82);
+}
+function poseText(p){
+  return `ON-DEVICE POSTURE MEASUREMENTS (MediaPipe Pose, 33 landmarks; angles from 2D photo, sensitive to camera tilt and clothing; thresholds are conventions, not clinical). Use as objective data alongside your visual read:
+${p.views.map(v=>`Photo ${v.photo+1} (${v.view} view${v.fullBody?'':', feet not visible'}):\n${v.items.map(i=>`- ${i.label}: ${i.value}${i.unit} → ${i.verdict} (${i.note})`).join('\n')}`).join('\n')}`;
+}
+function poseCard(p){
+  const vc=v=>v==='good'?'var(--good)':v==='mild'?'var(--amber)':'var(--bad)';
+  return `<div class="card"><h3>Posture measurements</h3><p class="tiny" style="margin-bottom:10px">On-device pose analysis. Keep the phone vertical at hip height for accurate angles.</p>
+    ${p.views.map(v=>`<div style="margin-bottom:14px">${v.overlay?`<img src="${v.overlay}" style="width:100%;max-height:420px;object-fit:contain;border-radius:12px;background:#000;margin-bottom:8px">`:''}
+      <div class="eyebrow" style="margin-bottom:4px">${v.view} view${v.fullBody?'':' · feet not visible'}</div>
+      ${v.items.map(i=>`<div class="bk"><div class="h"><span>${esc(i.label)}</span><span style="color:${vc(i.verdict)}">${i.value}${esc(i.unit)} · ${i.verdict}</span></div><p>${esc(i.note)}</p></div>`).join('')}</div>`).join('')}
+    <p class="tiny">Landmarks: Google MediaPipe Pose (Apache-2.0). Angles and thresholds are ASCEND's own conventions, not a clinical assessment.</p></div>`;
+}
+
 /* ---------------- result sheet ---------------- */
 function openScan(id){
   const s=SCANS.find(x=>x.id===id);if(!s)return;const R=s.result;
@@ -761,6 +921,7 @@ function openScan(id){
   if(s.thumbs?.length)h+=`<div class="thumbs" style="margin:0 0 14px">${s.thumbs.map(t=>`<div class="th"><img src="${t}"></div>`).join('')}</div>`;
   h+=`<div class="card"><h3>Verdict</h3><p style="font-size:14.5px">${esc(R.verdict)}</p>${R.photo_note?`<p class="tiny" style="margin-top:10px">Photo note: ${esc(R.photo_note)}</p>`:''}</div>`;
   if(s.metrics)h+=metricsCard(s.metrics);
+  if(s.pose)h+=poseCard(s.pose);
   const pal=(R.palette||[]).filter(c=>/^#?[0-9a-f]{6}$/i.test(c.hex));
   if(pal.length)h+=`<div class="card"><h3>Your colours</h3>${['best','avoid'].map(u=>{const l=pal.filter(c=>c.use===u);return l.length?`<div class="eyebrow" style="margin:8px 0 8px;color:${u==='best'?'var(--good)':'var(--bad)'}">${u==='best'?'Wear':'Avoid near your face'}</div>
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${l.map(c=>`<div><div style="height:46px;border-radius:10px;background:#${c.hex.replace('#','')};border:1px solid var(--line)${u==='avoid'?';opacity:.75':''}"></div><div class="tiny" style="margin-top:4px;line-height:1.3">${esc(c.name)}</div></div>`).join('')}</div>`:''}).join('')}</div>`;
@@ -882,7 +1043,7 @@ function renderMe(){
     <p class="muted">No account, no server. Photos are resized on your phone and sent straight to Anthropic's API for analysis — nowhere else. Only small thumbnails and results are saved, in this browser on this device. Under Anthropic's commercial API terms, inputs aren't used to train models by default.</p>
     <div class="grid2" style="margin-top:12px"><button class="btn ghost" onclick="exportData()">Export backup</button><button class="btn ghost" onclick="$('#importIn').click()">Import backup</button></div>
     <button class="btn danger block" style="margin-top:10px" onclick="wipe()">Wipe everything</button></div>
-  <div class="card"><h3>Credits</h3><p class="tiny">Analysis: Anthropic Claude. Face landmarks: Google MediaPipe (Apache-2.0), runs on-device. Facial norms: The Face Report, <a href="https://thefacereport.com/guides/facial-measurement-norms" target="_blank" rel="noopener">facial measurement norms</a>, CC BY 4.0 (percentiles interpolated). Product data: © Open Food Facts &amp; Open Beauty Facts contributors, ODbL. Barcode fallback: ZXing (Apache-2.0).</p></div>
+  <div class="card"><h3>Credits</h3><p class="tiny">Analysis: Anthropic Claude. Face landmarks: Google MediaPipe (Apache-2.0), runs on-device. Facial norms: The Face Report, <a href="https://thefacereport.com/guides/facial-measurement-norms" target="_blank" rel="noopener">facial measurement norms</a>, CC BY 4.0 (percentiles interpolated). Product data: © Open Food Facts &amp; Open Beauty Facts contributors, ODbL. Barcode fallback: ZXing (Apache-2.0). Pose: Google MediaPipe Pose (Apache-2.0). Halal additive table: ASCEND's own, compiled from public E-number identity data — a pre-screen, not a fatwa.</p></div>
   <p class="tiny" style="text-align:center;margin:10px 0">ASCEND · AI estimates, not medical advice</p>`;
   $('#v-me').innerHTML=h;
 }

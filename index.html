@@ -265,7 +265,9 @@ const SCHEMA = {
    data lives in their private per-user db path (data/users/<id>/), synced across devices. */
 const hasClaude=()=>!!(window.claude&&typeof window.claude.use==='function');
 // Web version lives on GitHub Pages / local files; anywhere else (Claude's artifact host) is Claude mode, even before window.claude is injected.
-let INART=hasClaude()||!(/(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$|^$/.test(location.hostname)||/^(file|data|blob):/.test(location.protocol));
+// Web (API-key) mode ONLY on the GitHub Pages site or a local dev copy; every other origin, including Claude's sandboxed frames (blank host, blob:, about:srcdoc), is Claude mode.
+const WEBHOST=location.hostname==='izac7995-tech.github.io'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname)||location.protocol==='file:';
+let INART=hasClaude()||!WEBHOST;
 const CLOUD={ready:false,sample:null,db:null,uid:null,kv:{},scans:[],q:{},
   base(){return 'data/users/'+this.uid},
   async init(){
@@ -1103,7 +1105,7 @@ function renderMe(){
     ${P.height&&P.weight?`<p class="tiny" style="margin-top:10px">BMI ${(P.weight/((P.height/100)**2)).toFixed(1)} · protein target ${proteinTarget()}/day</p>`:''}
     <button class="btn primary block" style="margin-top:14px" onclick="saveProfile()">Save profile</button></div>
   <div class="card"><h3>Engine</h3>
-    ${INART?`<p class="muted">Running on your Claude plan — no API key needed. Scans count toward your normal Claude usage. The first scan asks you to allow ASCEND to use Claude.</p><p class="tiny" style="margin-top:6px">${CLOUD.sample?'Claude connected':'Connecting to Claude…'} · ${CLOUD.ready?'data syncing to your account':'data saved on this device only'}</p>`:`
+    ${INART?`<p class="muted">Running on your Claude plan — no API key needed. Scans count toward your normal Claude usage. The first scan asks you to allow ASCEND to use Claude.</p><p class="tiny" style="margin-top:6px">${CLOUD.sample?'Claude connected':(hasClaude()?'Connecting to Claude…':'Claude runtime not found — open this from the Claude app')} · ${CLOUD.ready?'data syncing to your account':'data saved on this device only'}</p>`:`
     <label class="f">Anthropic API key</label><input class="i" id="s_key" type="password" autocomplete="off" value="${esc(S.key)}" placeholder="sk-ant-...">
     <p class="tiny" style="margin-top:6px">Stored only on this device. Get one at console.anthropic.com → API keys.</p>
     <label class="f">Model</label><select class="i" id="s_model">${m.map(([v,l])=>`<option value="${v}" ${S.model===v?'selected':''}>${l}</option>`).join('')}</select>
@@ -1416,6 +1418,7 @@ $('#camIn').onchange=e=>{addFiles(e.target.files);e.target.value=''};
 $('#importIn').onchange=e=>{if(e.target.files[0])importData(e.target.files[0]);e.target.value=''};
 document.addEventListener('paste',e=>{if(VIEW!=='scan')return;const f=[...e.clipboardData.files].filter(x=>x.type.startsWith('image/'));if(f.length)addFiles(f)});
 (async()=>{
+  if(!INART){for(let i=0;i<15&&!hasClaude();i++)await new Promise(r=>setTimeout(r,100));if(hasClaude())INART=true}
   if(INART){$('#greet').textContent='Connecting to Claude…';await CLOUD.init();if(CLOUD.ready)reloadState()}
   if(!CLOUD.ready){try{await DB.open()}catch(e){DB.db=null}}
   SCANS=await DB.all();

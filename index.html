@@ -263,10 +263,14 @@ const SCHEMA = {
 /* ---------------- Claude-hosted mode ----------------
    When opened as a Claude artifact: AI runs on the viewer's Claude plan (sample),
    data lives in their private per-user db path (data/users/<id>/), synced across devices. */
-const INART=!!(window.claude&&typeof window.claude.use==='function');
+const hasClaude=()=>!!(window.claude&&typeof window.claude.use==='function');
+// Web version lives on GitHub Pages / local files; anywhere else (Claude's artifact host) is Claude mode, even before window.claude is injected.
+let INART=hasClaude()||!(/(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$|^$/.test(location.hostname)||/^(file|data|blob):/.test(location.protocol));
 const CLOUD={ready:false,sample:null,db:null,uid:null,kv:{},scans:[],q:{},
   base(){return 'data/users/'+this.uid},
   async init(){
+    for(let i=0;i<50&&!hasClaude();i++)await new Promise(r=>setTimeout(r,100));
+    if(!hasClaude())return;
     const tm=ms=>new Promise(r=>setTimeout(()=>r(null),ms));
     const get=n=>Promise.race([window.claude.use(n).catch(()=>null),tm(15000)]);
     const [db,user,sample]=await Promise.all([get('db'),get('user'),get('sample')]);

@@ -1,6 +1,6 @@
 // ASCEND service worker: caches the app shell so it opens instantly / offline.
 // Never caches API calls — analysis requests always go straight to Anthropic.
-const CACHE = 'ascend-v3';
+const CACHE = 'ascend-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

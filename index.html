@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ASCEND">
 <title>ASCEND — Lifemaxxing</title>
+<meta name="claude:search" content="A personal self-improvement app that rates photos of your face, skin, hair, physique, posture, style, meals and product labels, then gives a blunt, halal-friendly improvement plan. It tracks daily habits, body measurements, nutrition and progress over time. Dark interface with amber accents, mobile-first. Also called a glow-up tracker or looksmaxxing app.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -259,11 +260,46 @@ const SCHEMA = {
   }
 };
 
+/* ---------------- Claude-hosted mode ----------------
+   When opened as a Claude artifact: AI runs on the viewer's Claude plan (sample),
+   data lives in their private per-user db path (data/users/<id>/), synced across devices. */
+const INART=!!(window.claude&&typeof window.claude.use==='function');
+const CLOUD={ready:false,sample:null,db:null,uid:null,kv:{},scans:[],q:{},
+  base(){return 'data/users/'+this.uid},
+  async init(){
+    const tm=ms=>new Promise(r=>setTimeout(()=>r(null),ms));
+    const get=n=>Promise.race([window.claude.use(n).catch(()=>null),tm(15000)]);
+    const [db,user,sample]=await Promise.all([get('db'),get('user'),get('sample')]);
+    this.sample=sample||null;
+    if(!db||!user)return;
+    try{
+      this.uid=await user.id();if(!this.uid)return;this.db=db;
+      const kv=await db.collection(this.base()).get();
+      kv.docs.forEach(s=>{const d=s.data();if(d&&d.k)try{this.kv[d.k]=JSON.parse(d.json)}catch{}});
+      const sc=await db.collection(this.base()+'/lists/scans').get();
+      this.scans=sc.docs.map(s=>{try{return JSON.parse(s.data().json)}catch{return null}}).filter(Boolean);
+      this.ready=true;
+    }catch(e){console.warn('cloud init',e)}
+  },
+  write(path,obj){const p=(this.q[path]||Promise.resolve()).then(()=>this.db.doc(path).set(obj)).catch(e=>{console.warn(e);toast('Sync failed — check your connection')});return this.q[path]=p},
+  del(path){const p=(this.q[path]||Promise.resolve()).then(()=>this.db.doc(path).delete()).catch(()=>{});return this.q[path]=p}
+};
+const PHOTO_PX=INART?560:720;
+
 /* ---------------- storage ---------------- */
 const LS = {
-  get(k,d){try{const v=localStorage.getItem('ascend.'+k);return v?JSON.parse(v):d}catch{return d}},
-  set(k,v){try{localStorage.setItem('ascend.'+k,JSON.stringify(v))}catch(e){toast('Storage full or blocked — data not saved')}}
+  _t:{},
+  get(k,d){if(CLOUD.ready)return k in CLOUD.kv?CLOUD.kv[k]:d;try{const v=localStorage.getItem('ascend.'+k);return v?JSON.parse(v):d}catch{return d}},
+  set(k,v){
+    if(CLOUD.ready){CLOUD.kv[k]=v;clearTimeout(this._t[k]);this._t[k]=setTimeout(()=>CLOUD.write(CLOUD.base()+'/kv_'+k,{k,json:JSON.stringify(v),at:Date.now()}),500);return}
+    try{localStorage.setItem('ascend.'+k,JSON.stringify(v))}catch(e){toast('Storage full or blocked — data not saved')}},
+  del(k){try{localStorage.removeItem('ascend.'+k)}catch{}if(CLOUD.ready){delete CLOUD.kv[k];clearTimeout(this._t[k]);CLOUD.del(CLOUD.base()+'/kv_'+k)}}
 };
+function reloadState(){
+  const keys={settings:()=>S,profile:()=>P,habits:()=>H,plandone:()=>DONE,body:()=>BODY,prayer:()=>PR,lock:()=>LOCK,protocol:()=>null};
+  Object.entries(keys).forEach(([k,cur])=>{if(!(k in CLOUD.kv)&&cur()!=null)LS.set(k,cur())});
+  S=LS.get('settings',S);P=LS.get('profile',P);H=LS.get('habits',H);DONE=LS.get('plandone',DONE);BODY=LS.get('body',BODY);PR=LS.get('prayer',PR);LOCK=LS.get('lock',null);
+}
 let S = LS.get('settings',{key:'',model:'claude-opus-5-5',harsh:3});
 let P = LS.get('profile',{name:'',age:'',sex:'male',height:'',weight:'',goal:'',skin:'',training:'beginner',notes:''});
 const DEFAULT_HABITS = [
@@ -290,13 +326,17 @@ const DB = {
   // Fallback to localStorage when IndexedDB is blocked (some in-app browsers / private modes)
   mem(){return LS.get('scans_fb',[])},
   tx(m){return this.db.transaction('scans',m).objectStore('scans')},
-  all(){if(!this.db)return Promise.resolve(this.mem().sort((a,b)=>b.date-a.date));
+  all(){if(CLOUD.ready)return Promise.resolve(CLOUD.scans.slice().sort((a,b)=>b.date-a.date));
+    if(!this.db)return Promise.resolve(this.mem().sort((a,b)=>b.date-a.date));
     return new Promise(res=>{const r=this.tx('readonly').getAll();r.onsuccess=()=>res(r.result.sort((a,b)=>b.date-a.date))})},
-  put(o){if(!this.db){const m=this.mem().filter(x=>x.id!==o.id);m.push(o);LS.set('scans_fb',m);return Promise.resolve()}
+  put(o){if(CLOUD.ready){CLOUD.scans=CLOUD.scans.filter(x=>x.id!==o.id).concat(o);return CLOUD.write(CLOUD.base()+'/lists/scans/'+o.id,{json:JSON.stringify(o),at:o.date})}
+    if(!this.db){const m=this.mem().filter(x=>x.id!==o.id);m.push(o);LS.set('scans_fb',m);return Promise.resolve()}
     return new Promise(res=>{const r=this.tx('readwrite').put(o);r.onsuccess=()=>res()})},
-  del(id){if(!this.db){LS.set('scans_fb',this.mem().filter(x=>x.id!==id));return Promise.resolve()}
+  del(id){if(CLOUD.ready){CLOUD.scans=CLOUD.scans.filter(x=>x.id!==id);return CLOUD.del(CLOUD.base()+'/lists/scans/'+id)}
+    if(!this.db){LS.set('scans_fb',this.mem().filter(x=>x.id!==id));return Promise.resolve()}
     return new Promise(res=>{const r=this.tx('readwrite').delete(id);r.onsuccess=()=>res()})},
-  clear(){localStorage.removeItem('ascend.scans_fb');if(!this.db)return Promise.resolve();
+  clear(){if(CLOUD.ready){const ids=CLOUD.scans.map(s=>s.id);CLOUD.scans=[];return Promise.all(ids.map(id=>CLOUD.del(CLOUD.base()+'/lists/scans/'+id)))}
+    try{localStorage.removeItem('ascend.scans_fb')}catch{}if(!this.db)return Promise.resolve();
     return new Promise(res=>{const r=this.tx('readwrite').clear();r.onsuccess=()=>res()})}
 };
 let SCANS = [];
@@ -304,7 +344,8 @@ let SCANS = [];
 /* ---------------- helpers ---------------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const today = () => new Date().toISOString().slice(0,10);
+const dayKey = t => {const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const today = () => dayKey(Date.now());
 const fmtDate = t => new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
 const col = s => s>=7?'var(--good)':s>=5?'var(--amber)':'var(--bad)';
 const isMinor = () => P.age && +P.age < 18;
@@ -324,7 +365,7 @@ function latest(cat){return SCANS.find(s=>s.cat===cat&&s.result)}
 const doneCount=d=>(H.log[d]||[]).filter(id=>H.list.some(x=>x.id===id)).length;
 function habitScore(days=7){
   const n=H.list.length,logged=Object.keys(H.log).filter(d=>H.log[d].length).sort();if(!n||!logged.length)return null;let tot=0,cnt=0;
-  for(let i=0;i<days;i++){const d=new Date(Date.now()-i*864e5).toISOString().slice(0,10);if(d<logged[0])break;
+  for(let i=0;i<days;i++){const d=dayKey(Date.now()-i*864e5);if(d<logged[0])break;
     if(doneCount(d)){tot+=Math.min(1,doneCount(d)/n);cnt++}else if(i>0){cnt++}}
   return cnt?Math.round((tot/cnt)*100)/10:null;
 }
@@ -338,7 +379,7 @@ function overall(){
 }
 function streak(){
   const n=H.list.length;let s=0;
-  for(let i=0;i<400;i++){const d=new Date(Date.now()-i*864e5).toISOString().slice(0,10);const c=doneCount(d);
+  for(let i=0;i<400;i++){const d=dayKey(Date.now()-i*864e5);const c=doneCount(d);
     if(c>=Math.ceil(n*0.7))s++;else if(i===0)continue;else break}
   return s;
 }
@@ -355,12 +396,12 @@ function go(v){
 function renderMini(){const o=overall();$('#miniRing').innerHTML=ring(o,64,5)}
 
 function renderHome(){
-  const o=overall(),key=!!S.key;
+  const o=overall(),key=aiReady();
   $('#greet').textContent=P.name?`Assalamu alaikum, ${P.name}`:'Lifemaxxing system';
   const pot=CORE.map(latest).filter(Boolean);const potAvg=pot.length?pot.reduce((a,s)=>a+s.result.potential,0)/pot.length:null;
   const d=today(),done=H.log[d]||[];
   let html='';
-  if(!key||!P.age){html+=`<div class="card"><div class="eyebrow">Setup</div><h2>Two minutes to calibrate</h2><p class="muted" style="margin:6px 0 14px">Add your API key and profile so every rating is calibrated to your age, sex and goals.</p><button class="btn primary block" onclick="go('me')">Set up profile</button></div>`}
+  if(!key||!P.age){html+=`<div class="card"><div class="eyebrow">Setup</div><h2>Two minutes to calibrate</h2><p class="muted" style="margin:6px 0 14px">${INART?'Fill in your profile':'Add your API key and profile'} so every rating is calibrated to your age, sex and goals.</p><button class="btn primary block" onclick="go('me')">Set up profile</button></div>`}
   html+=`<div class="card" style="display:flex;gap:18px;align-items:center">
     <div class="ring" id="bigRing">${ring(o)}</div>
     <div><div class="eyebrow">Ascend Index</div>
@@ -393,10 +434,10 @@ function renderScan(){
   Object.keys(CATS).forEach(k=>html+=`<button class="tile cat ${k===scanCat?'on':''}" onclick="setCat('${k}')" style="padding:12px 10px">${svg(k)}<div class="t" style="margin-top:22px;font-size:11px">${CATS[k].label}</div></button>`);
   html+=`</div><div class="card"><h3>${CATS[scanCat].label}</h3><p class="muted">${CATS[scanCat].hint}</p>
     <div class="drop" style="margin-top:14px"><div class="row" style="justify-content:center;gap:10px">
-      <button class="btn ghost" onclick="openCam()">Guided camera</button><button class="btn ghost" onclick="$('#fileIn').click()">Upload photos</button></div>
+      <button class="btn ghost" onclick="openCam()">${INART?'Camera':'Guided camera'}</button><button class="btn ghost" onclick="$('#fileIn').click()">Upload photos</button></div>
       <div class="tiny" style="margin-top:10px">Up to 4 photos. Resized on your phone before sending.</div>
       <div class="thumbs" id="thumbs">${pending.map((p,i)=>`<div class="th"><img src="${p.thumb}"><button onclick="pending.splice(${i},1);if(MEASURE(scanCat))runFaceMetrics();if(scanCat==='frame')runPoseMetrics();renderScan()">×</button></div>`).join('')}</div></div>
-    ${scanCat==='product'?`<div class="row" style="margin-top:12px"><button class="btn ghost" onclick="openScanner()" style="flex:none">${BARCODE_SVG} Barcode</button>
+    ${scanCat==='product'&&INART?'<p class="tiny" style="margin-top:12px">Photograph the ingredients list and front label. (Barcode database lookup only works in the web version.)</p>':''}${scanCat==='product'&&!INART?`<div class="row" style="margin-top:12px"><button class="btn ghost" onclick="openScanner()" style="flex:none">${BARCODE_SVG} Barcode</button>
       <input class="i" id="bcIn" inputmode="numeric" placeholder="or type the number" onkeydown="if(event.key==='Enter')lookupBarcode(this.value)"><button class="btn ghost" style="flex:none" onclick="lookupBarcode($('#bcIn').value)">Go</button></div>
       ${pendingProduct?productCard(pendingProduct,true):''}`:''}
     ${MEASURE(scanCat)?`<div class="tiny" style="margin-top:12px">${metricsBusy?'Measuring your face on-device…':pendingMetrics?.ok?`Measured ${pendingMetrics.items.length} ratios on-device from photo ${pendingMetrics.photo+1}. They'll be sent with your scan.`:pendingMetrics?.error?`Measurements: ${esc(pendingMetrics.error)}`:'A front-on photo also gets 12 on-device landmark measurements vs population norms.'}</div>`:''}
@@ -408,12 +449,12 @@ function renderScan(){
 }
 async function addFiles(files){
   for(const f of [...files].slice(0,4-pending.length)){
-    try{const img=await loadImg(f);pending.push({img,data:toJpeg(img,1280,.86).split(',')[1],thumb:toJpeg(img,200,.7),photo:S.keepPhotos===false?null:toJpeg(img,720,.8)})}catch(e){toast('Could not read one image')}
+    try{const img=await loadImg(f);pending.push({img,data:toJpeg(img,1280,.86).split(',')[1],thumb:toJpeg(img,200,.7),photo:S.keepPhotos===false?null:toJpeg(img,PHOTO_PX,.78)})}catch(e){toast('Could not read one image')}
   }
   renderScan();
   if(MEASURE(scanCat))runFaceMetrics();
   if(scanCat==='frame')runPoseMetrics();
-  if(scanCat==='product'&&!pendingProduct)tryDecodeFromPhotos();
+  if(scanCat==='product'&&!pendingProduct&&!INART)tryDecodeFromPhotos();
 }
 function loadImg(f){return new Promise((res,rej)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{res(i);URL.revokeObjectURL(u)};i.onerror=rej;i.src=u})}
 function toJpeg(img,max,q){const s=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
@@ -466,7 +507,23 @@ CATEGORY: ${CATS[cat].label}
 ${CATS[cat].prompt}`;
 }
 
+function aiReady(){return INART?!!CLOUD.sample:!!S.key}
+const b64Blob=b=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Blob([u],{type:'image/jpeg'})};
+async function sampleCall(body){
+  const m=body.messages[0],parts=typeof m.content==='string'?[{type:'text',text:m.content}]:m.content;
+  const imgs=parts.filter(p=>p.type==='image').map(p=>b64Blob(p.source.data));
+  let prompt=body.system+'\n\n=====\n\n'+parts.filter(p=>p.type==='text').map(p=>p.text).join('\n\n');
+  if(body.output_config?.format)prompt+='\n\nRespond with ONLY one JSON object (no markdown fences, no commentary) matching this JSON Schema exactly, every required field present:\n'+JSON.stringify(body.output_config.format.schema);
+  const opts={modelTier:'complex'};
+  if(imgs.length){let ok=true;try{ok=!!(await CLOUD.sample.limits()).images}catch{}if(!ok)throw new Error("Photo analysis isn't available on this page right now");opts.images=imgs}
+  let r;
+  try{r=await CLOUD.sample(prompt,opts)}
+  catch(e){if(e&&e.code==='not_granted')throw new Error('Allow ASCEND to use Claude when asked, then try again');if(e&&e.code==='rate_limited')throw new Error('Claude usage limit reached — try again later');throw new Error((e&&e.message)||'Claude request failed')}
+  if(r.truncated&&body.output_config?.format)throw new Error('The answer was cut off — try again with fewer photos');
+  return {text:r.text};
+}
 async function claude(body){
+  if(INART){if(!CLOUD.sample)throw new Error('Claude is still connecting — try again in a moment');return sampleCall(body)}
   const send = async b => {
     const headers={'content-type':'application/json','x-api-key':S.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'};
     if(b.fallbacks)headers['anthropic-beta']='server-side-fallback-2026-07-01';
@@ -494,7 +551,7 @@ async function claude(body){
 function parseJSON(t){try{return JSON.parse(t)}catch{const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a>-1&&b>a)return JSON.parse(t.slice(a,b+1));throw new Error('Could not read the analysis. Try again.')}}
 
 async function runScan(){
-  if(!S.key){toast('Add your Anthropic API key first');go('me');return}
+  if(!aiReady()){toast(INART?'Claude is still connecting — try again in a moment':'Add your Anthropic API key first');if(!INART)go('me');return}
   const note=scanNote.trim();
   const cat=scanCat;
   const product=cat==='product'?pendingProduct:null, metrics=MEASURE(cat)&&pendingMetrics?.ok?pendingMetrics:null, pose=cat==='frame'&&pendingPose?.ok?pendingPose:null;
@@ -725,7 +782,7 @@ async function runFaceMetrics(){
     if(!best)pendingMetrics={error:'no face found — use a clear front-on photo'};
     else if(Math.abs(best.yaw)>0.07)pendingMetrics={error:'head is turned — add a straight-on front photo for accurate measurements'};
     else pendingMetrics={ok:true,...best,overlay:drawOverlay(pending[best.photo].img,best)};
-  }catch(e){pendingMetrics={error:'measurement engine could not load (offline?) — scan will still work'}}
+  }catch(e){pendingMetrics={error:INART?'on-device measurements need the web version (Claude blocks the model download) — the AI scan still works':'measurement engine could not load (offline?) — scan will still work'}}
   metricsBusy=false;if(VIEW==='scan')renderScan();
 }
 function measureFace(fl,img){
@@ -845,7 +902,7 @@ async function runPoseMetrics(){
     const pl=await getPoseLandmarker();const views=[];
     pending.forEach((p,i)=>{const m=measurePose(pl,p.img);if(m){m.photo=i;m.overlay=drawPose(p.img,m);delete m.pts;views.push(m)}});
     pendingPose=views.length?{ok:true,views}:{error:'no full body found — stand back so head to feet is in frame'};
-  }catch(e){pendingPose={error:'posture engine could not load (offline?) — scan will still work'}}
+  }catch(e){pendingPose={error:INART?'on-device posture angles need the web version — the AI scan still works':'posture engine could not load (offline?) — scan will still work'}}
   poseBusy=false;if(VIEW==='scan')renderScan();
 }
 function measurePose(pl,img){
@@ -948,8 +1005,11 @@ function openScan(id){
   if(window.gsap){gsap.from('#sheetIn > *',{y:18,opacity:0,duration:.55,stagger:.04,ease:'power3.out',clearProps:'all'});
     const a=document.querySelector('#sheetIn .arc');if(a){const off=a.getAttribute('stroke-dashoffset');gsap.fromTo(a,{attr:{'stroke-dashoffset':a.getAttribute('stroke-dasharray')}},{attr:{'stroke-dashoffset':off},duration:1.3,ease:'power3.out'})}}
 }
+function ask(msg,yes='Delete'){return new Promise(res=>{const d=document.createElement('div');
+  d.innerHTML=`<div style="position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:24px"><div class="card" style="max-width:360px;width:100%;background:#141317"><p style="margin-bottom:16px">${esc(msg)}</p><div class="row"><button class="btn ghost" style="flex:1">Cancel</button><button class="btn danger" style="flex:1">${esc(yes)}</button></div></div></div>`;
+  document.body.appendChild(d);const [c,y]=d.querySelectorAll('button');c.onclick=()=>{d.remove();res(false)};y.onclick=()=>{d.remove();res(true)}})}
 function closeSheet(){$('#sheet').classList.remove('open');document.body.style.overflow='';go(VIEW)}
-async function delScan(id){if(!confirm('Delete this scan?'))return;await DB.del(id);SCANS=SCANS.filter(s=>s.id!==id);closeSheet()}
+async function delScan(id){if(!await ask('Delete this scan?'))return;await DB.del(id);SCANS=SCANS.filter(s=>s.id!==id);closeSheet()}
 function addHabits(id){const s=SCANS.find(x=>x.id===id);let n=0;
   s.result.actions.filter(a=>a.habit).forEach(a=>{const hid='a'+(a.title.toLowerCase().replace(/[^a-z0-9]+/g,'').slice(0,24));if(!H.list.find(x=>x.id===hid)){H.list.push({id:hid,t:a.title});n++}});
   LS.set('habits',H);toast(n?`Added ${n} habit${n>1?'s':''}`:'Already in your habits')}
@@ -980,7 +1040,7 @@ function md(t){
   }).join('').replace(/(<li>.*?<\/li>)+/g,m=>`<ul>${m}</ul>`);
 }
 async function genProtocol(){
-  if(!S.key){toast('Add your API key first');go('me');return}
+  if(!aiReady()){toast(INART?'Claude is still connecting — try again in a moment':'Add your API key first');if(!INART)go('me');return}
   loading(true,'Building your protocol','Combining every scan into one plan.');
   try{
     const sum=[...CORE,'food','product'].map(k=>{const l=latest(k);if(!l)return null;const R=l.result;
@@ -1039,34 +1099,37 @@ function renderMe(){
     ${P.height&&P.weight?`<p class="tiny" style="margin-top:10px">BMI ${(P.weight/((P.height/100)**2)).toFixed(1)} · protein target ${proteinTarget()}/day</p>`:''}
     <button class="btn primary block" style="margin-top:14px" onclick="saveProfile()">Save profile</button></div>
   <div class="card"><h3>Engine</h3>
+    ${INART?`<p class="muted">Running on your Claude plan — no API key needed. Scans count toward your normal Claude usage. The first scan asks you to allow ASCEND to use Claude.</p><p class="tiny" style="margin-top:6px">${CLOUD.sample?'Claude connected':'Connecting to Claude…'} · ${CLOUD.ready?'data syncing to your account':'data saved on this device only'}</p>`:`
     <label class="f">Anthropic API key</label><input class="i" id="s_key" type="password" autocomplete="off" value="${esc(S.key)}" placeholder="sk-ant-...">
     <p class="tiny" style="margin-top:6px">Stored only on this device. Get one at console.anthropic.com → API keys.</p>
     <label class="f">Model</label><select class="i" id="s_model">${m.map(([v,l])=>`<option value="${v}" ${S.model===v?'selected':''}>${l}</option>`).join('')}</select>
+    `}
     <label class="f">Harshness</label><div class="seg" id="seg">${['Firm','Blunt','Brutal'].map((l,i)=>`<button class="${S.harsh===i+1?'on':''}" onclick="S.harsh=${i+1};LS.set('settings',S);renderMe()">${l}</button>`).join('')}</div>
-    <button class="btn ghost block" style="margin-top:14px" onclick="saveEngine()">Save engine settings</button></div>
+    ${INART?'':'<button class="btn ghost block" style="margin-top:14px" onclick="saveEngine()">Save engine settings</button>'}</div>
   <div class="card"><h3>Habits</h3><p class="muted">Edit your daily checklist.</p>
     ${H.list.map((x,i)=>`<div class="habit"><div class="x">${esc(x.t)}</div><button class="tiny" onclick="H.list.splice(${i},1);LS.set('habits',H);renderMe()">Remove</button></div>`).join('')}
     <div class="row" style="margin-top:10px"><input class="i" id="newHabit" placeholder="New habit"><button class="btn ghost" onclick="const v=$('#newHabit').value.trim();if(v){H.list.push({id:'c'+Date.now(),t:v});LS.set('habits',H);renderMe()}">Add</button></div></div>
   <div class="card"><h3>App lock</h3>
     ${LOCK?`<p class="muted">On. Locks when you open the app and after 30s away.</p>
-      ${bioAvailable()?(LOCK.bio?`<p class="tiny" style="margin-top:6px">Face ID / fingerprint: on</p><button class="btn ghost block" style="margin-top:8px" onclick="LOCK.bio=null;LS.set('lock',LOCK);renderMe()">Turn off Face ID / fingerprint</button>`:`<button class="btn ghost block" style="margin-top:10px" onclick="enableBio()">Use Face ID / fingerprint</button>`):'<p class="tiny" style="margin-top:6px">Face ID / fingerprint unlock works once the app is opened from its https link.</p>'}
+      ${bioAvailable()?(LOCK.bio?`<p class="tiny" style="margin-top:6px">Face ID / fingerprint: on</p><button class="btn ghost block" style="margin-top:8px" onclick="LOCK.bio=null;LS.set('lock',LOCK);renderMe()">Turn off Face ID / fingerprint</button>`:`<button class="btn ghost block" style="margin-top:10px" onclick="enableBio()">Use Face ID / fingerprint</button>`):(INART?'<p class="tiny" style="margin-top:6px">Your Claude login already protects this page; the PIN adds a second layer on shared devices.</p>':'<p class="tiny" style="margin-top:6px">Face ID / fingerprint unlock works once the app is opened from its https link.</p>')}
       <label class="f">Current PIN to remove lock</label><div class="row"><input class="i" id="pinOld" type="password" inputmode="numeric" maxlength="4"><button class="btn danger" style="flex:none" onclick="removePin()">Remove</button></div>`
     :`<p class="muted">Protect your photos and scores with a 4-digit PIN.</p>
       <div class="grid2"><div><label class="f">New PIN</label><input class="i" id="pinNew" type="password" inputmode="numeric" maxlength="4"></div><div><label class="f">Confirm</label><input class="i" id="pinNew2" type="password" inputmode="numeric" maxlength="4"></div></div>
       <button class="btn primary block" style="margin-top:12px" onclick="setPin()">Turn on app lock</button>`}
     <p class="tiny" style="margin-top:10px">A privacy screen, not encryption: it stops someone casually opening the app, not someone with full access to your unlocked device. If you forget the PIN, clear the site's data in your browser (this deletes everything — export a backup first).</p></div>
   <div class="card"><h3>Prayer times</h3>
-    <div class="grid2"><div><label class="f">City</label><input class="i" id="pr_city" value="${esc(PR.city)}" placeholder="e.g. Dublin"></div><div><label class="f">Country</label><input class="i" id="pr_country" value="${esc(PR.country)}"></div></div>
+    <label class="f">City</label><input class="i" id="pr_city" list="prCities" value="${esc(PR.city)}" placeholder="e.g. Dublin"><datalist id="prCities">${Object.keys(CITIES).map(c=>`<option value="${c}">`).join('')}</datalist>
+    <details style="margin-top:8px"><summary class="tiny" style="cursor:pointer">Town not listed? Use coordinates</summary><div class="grid2"><div><label class="f">Latitude</label><input class="i" id="pr_lat" inputmode="decimal" value="${PR.lat??''}" placeholder="53.35"></div><div><label class="f">Longitude</label><input class="i" id="pr_lon" inputmode="decimal" value="${PR.lon??''}" placeholder="-6.26"></div></div><p class="tiny" style="margin-top:6px">Find them by long-pressing your town in Google Maps.</p></details>
     <label class="f">Calculation method</label><select class="i" id="pr_method">${[[3,'Muslim World League'],[2,'ISNA (North America)'],[5,'Egyptian General Authority'],[4,'Umm al-Qura, Makkah'],[1,'University of Karachi'],[15,'Moonsighting Committee'],[13,'Diyanet (Turkey)']].map(([v,l])=>`<option value="${v}" ${PR.method===v?'selected':''}>${l}</option>`).join('')}</select>
     <label class="f">Asr</label><select class="i" id="pr_school"><option value="0" ${!PR.school?'selected':''}>Standard (Shafi'i, Maliki, Hanbali)</option><option value="1" ${PR.school?'selected':''}>Hanafi</option></select>
     <button class="btn ghost block" style="margin-top:12px" onclick="savePrayer()">Save</button>
-    <p class="tiny" style="margin-top:8px">Only your city and country are sent to api.aladhan.com. Ireland is far north, so summer Fajr/Isha use an angle-based high-latitude adjustment — if your local masjid's timetable differs, follow the masjid.</p></div>
+    <p class="tiny" style="margin-top:8px">Calculated on your phone — your location isn't sent anywhere. Ireland is far north, so summer Fajr/Isha use an angle-based high-latitude adjustment — if your local masjid's timetable differs, follow the masjid.</p></div>
   <div class="card"><h3>Privacy & data</h3>
-    <p class="muted">No account, no server. Photos are resized on your phone and sent straight to Anthropic's API for analysis — nowhere else. Results, thumbnails and (if on) progress photos are saved only in this browser on this device. Under Anthropic's commercial API terms, inputs aren't used to train models by default.</p>
+    <p class="muted">${INART?'Photos are resized on your phone and sent to Claude under your own Claude account. Results, thumbnails and progress photos are stored in your private ASCEND storage on Claude — only you can read it, and it syncs to any device where you open this page.':'No account, no server. Photos are resized on your phone and sent straight to Anthropic\'s API for analysis — nowhere else. Results, thumbnails and (if on) progress photos are saved only in this browser on this device. Under Anthropic\'s commercial API terms, inputs aren\'t used to train models by default.'}</p>
     <div class="habit" onclick="S.keepPhotos=S.keepPhotos===false;LS.set('settings',S);renderMe()" style="margin-top:8px"><div class="chk ${S.keepPhotos!==false?'on':''}"></div><div class="x">Save progress photos (720px) for before/after<div class="tiny">Off = only small thumbnails are kept</div></div></div>
-    <div class="grid2" style="margin-top:12px"><button class="btn ghost" onclick="exportData()">Export backup</button><button class="btn ghost" onclick="$('#importIn').click()">Import backup</button></div>
+    ${INART?'':`<div class="grid2" style="margin-top:12px"><button class="btn ghost" onclick="exportData()">Export backup</button><button class="btn ghost" onclick="$('#importIn').click()">Import backup</button></div>`}
     <button class="btn danger block" style="margin-top:10px" onclick="wipe()">Wipe everything</button></div>
-  <div class="card"><h3>Credits</h3><p class="tiny">Analysis: Anthropic Claude. Face landmarks: Google MediaPipe (Apache-2.0), runs on-device. Facial norms: The Face Report, <a href="https://thefacereport.com/guides/facial-measurement-norms" target="_blank" rel="noopener">facial measurement norms</a>, CC BY 4.0 (percentiles interpolated). Product data: © Open Food Facts &amp; Open Beauty Facts contributors, ODbL. Barcode fallback: ZXing (Apache-2.0). Pose: Google MediaPipe Pose (Apache-2.0). Halal additive table: ASCEND's own, compiled from public E-number identity data — a pre-screen, not a fatwa.</p></div>
+  <div class="card"><h3>Credits</h3><p class="tiny">Analysis: Anthropic Claude. Face landmarks: Google MediaPipe (Apache-2.0), runs on-device. Facial norms: The Face Report, <a href="https://thefacereport.com/guides/facial-measurement-norms" target="_blank" rel="noopener">facial measurement norms</a>, CC BY 4.0 (percentiles interpolated). Product data: © Open Food Facts &amp; Open Beauty Facts contributors, ODbL. Barcode fallback: ZXing (Apache-2.0). Pose: Google MediaPipe Pose (Apache-2.0). Prayer times & Qibla: adhan-js (MIT). Halal additive table: ASCEND's own, compiled from public E-number identity data — a pre-screen, not a fatwa.</p></div>
   <p class="tiny" style="text-align:center;margin:10px 0">ASCEND · AI estimates, not medical advice</p>`;
   $('#v-me').innerHTML=h;
 }
@@ -1080,8 +1143,8 @@ async function importData(f){
   try{const d=JSON.parse(await f.text());if(d.profile){P=d.profile;LS.set('profile',P)}if(d.habits){H=d.habits;LS.set('habits',H)}if(d.plandone){DONE=d.plandone;LS.set('plandone',DONE)}if(d.protocol)LS.set('protocol',d.protocol);if(d.body){BODY=d.body;LS.set('body',BODY)}if(d.prayer){PR=d.prayer;LS.set('prayer',PR)}
     for(const s of d.scans||[])await DB.put(s);SCANS=await DB.all();toast('Backup restored');go('home')}catch{toast('Invalid backup file')}
 }
-async function wipe(){if(!confirm('Delete ALL scans, habits, profile and your API key from this device? This cannot be undone.'))return;
-  await DB.clear();['settings','profile','habits','plandone','protocol','body','prayer','ptimes','lock'].forEach(k=>localStorage.removeItem('ascend.'+k));location.reload()}
+async function wipe(){if(!await ask(INART?'Delete ALL your ASCEND scans, habits and profile? This cannot be undone.':'Delete ALL scans, habits, profile and your API key from this device? This cannot be undone.','Delete everything'))return;
+  await DB.clear();['settings','profile','habits','plandone','protocol','body','prayer','ptimes','lock'].forEach(k=>LS.del(k));setTimeout(()=>location.reload(),800)}
 
 /* ================================================================
    1. APP LOCK — 4-digit PIN (salted SHA-256) + optional Face ID / fingerprint
@@ -1106,7 +1169,7 @@ function sha256js(str){
 }
 const rand=n=>crypto.getRandomValues(new Uint8Array(n));
 const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-const bioAvailable=()=>window.PublicKeyCredential&&isSecureContext&&location.protocol==='https:';
+const bioAvailable=()=>!INART&&window.PublicKeyCredential&&isSecureContext&&location.protocol==='https:';
 function showLock(){
   if(!LOCK)return;locked=true;pinBuf='';
   let el=$('#lockScr');if(!el){el=document.createElement('div');el.id='lockScr';document.body.appendChild(el)}
@@ -1139,7 +1202,7 @@ async function setPin(){
 }
 async function removePin(){
   const a=$('#pinOld').value.trim();if(await sha(LOCK.salt+a)!==LOCK.hash){toast('Wrong current PIN');return}
-  LOCK=null;localStorage.removeItem('ascend.lock');toast('App lock removed');renderMe();
+  LOCK=null;LS.del('lock');toast('App lock removed');renderMe();
 }
 async function enableBio(){
   try{const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:'ASCEND'},user:{id:rand(16),name:'ascend',displayName:'ASCEND'},
@@ -1164,7 +1227,7 @@ function guideSVG(){
   return `<svg viewBox="0 0 100 140" style="position:absolute;inset:0;width:100%;height:100%"><rect x="12" y="30" width="76" height="70" rx="4" fill="none" stroke="rgba(246,199,125,.8)" stroke-width=".6" stroke-dasharray="2 1.5"/><text x="50" y="112" fill="#f6c77d" font-size="4" text-anchor="middle" font-family="Inter">Fill the frame · avoid glare</text></svg>`;
 }
 async function openCam(){
-  if(!navigator.mediaDevices?.getUserMedia){$('#camIn').click();return}
+  if(INART||!navigator.mediaDevices?.getUserMedia){$('#camIn').click();return}
   camFacing=GUIDE_FACE.includes(scanCat)?'user':'environment';camShots=0;camTimer=GUIDE_BODY.includes(scanCat)?5:0;
   const ov=document.createElement('div');ov.id='cam';
   ov.innerHTML=`<div style="position:fixed;inset:0;z-index:85;background:#000">
@@ -1248,7 +1311,7 @@ function openBodyLog(){
 function saveBody(){
   const e={date:Date.now()};['weight','waist','neck','hip'].forEach(k=>{const el=$('#b_'+k);if(el&&el.value)e[k]=+el.value});
   if(!e.weight&&!e.waist){toast('Enter at least weight or waist');return}
-  const t=today();BODY=BODY.filter(x=>new Date(x.date).toISOString().slice(0,10)!==t);BODY.push(e);LS.set('body',BODY);
+  const t=today();BODY=BODY.filter(x=>dayKey(x.date)!==t);BODY.push(e);LS.set('body',BODY);
   if(e.weight){P.weight=String(e.weight);LS.set('profile',P)}
   const bf=navyBF(e);toast(bf!=null?`Saved — ${bf}% body fat`:'Saved');closeSheet();
 }
@@ -1276,7 +1339,7 @@ function targets(){
   const f={none:1.35,beginner:1.5,intermediate:1.6,advanced:1.7}[P.training]||1.5;
   return {kcal:Math.round(bmr*f/10)*10,protein:Math.round(w*1.6),proteinHi:Math.round(w*2.2)};
 }
-function todayMeals(){const t=today();return SCANS.filter(s=>s.cat==='food'&&s.result?.nutrition&&new Date(s.date).toISOString().slice(0,10)===t)}
+function todayMeals(){const t=today();return SCANS.filter(s=>s.cat==='food'&&s.result?.nutrition&&dayKey(s.date)===t)}
 function fuelCard(){
   const m=todayMeals(),T=targets(),sum=k=>Math.round(m.reduce((a,s)=>a+(+s.result.nutrition[k]||0),0));
   const kc=sum('kcal'),pr=sum('protein'),cb=sum('carbs'),ft=sum('fat');
@@ -1289,35 +1352,49 @@ function fuelCard(){
 }
 
 /* ================================================================
-   5. PRAYER TIMES — Aladhan API (api.aladhan.com). Only your city/country is sent.
+   5. PRAYER TIMES — calculated on-device with adhan-js (MIT, batoulapps/adhan-js).
+   No network request carries your location; works offline and inside Claude.
    ================================================================ */
+const ADHAN='https://cdn.jsdelivr.net/npm/adhan@4.4.3/lib/bundles/adhan.umd.min.js';
+const CITIES={Dublin:[53.3498,-6.2603],Cork:[51.8985,-8.4756],Galway:[53.2707,-9.0568],Limerick:[52.6638,-8.6267],Waterford:[52.2593,-7.1101],Kilkenny:[52.6541,-7.2448],Drogheda:[53.7179,-6.3561],Dundalk:[54.009,-6.4049],Navan:[53.6528,-6.6814],Swords:[53.4597,-6.2181],Bray:[53.2009,-6.1111],Naas:[53.2159,-6.6669],Athlone:[53.4239,-7.9407],Mullingar:[53.5259,-7.3381],Portlaoise:[53.0344,-7.2998],Carlow:[52.8365,-6.9341],Wexford:[52.3369,-6.4633],Sligo:[54.2766,-8.4761],Ennis:[52.8436,-8.9864],Tralee:[52.2713,-9.6999],Letterkenny:[54.9558,-7.7342],Castlebar:[53.8547,-9.2987],Belfast:[54.5973,-5.9301],Derry:[54.9966,-7.3086],London:[51.5072,-0.1276],Manchester:[53.4808,-2.2426],Birmingham:[52.4862,-1.8904],Glasgow:[55.8642,-4.2518]};
+const METHODS={3:'MuslimWorldLeague',2:'NorthAmerica',5:'Egyptian',4:'UmmAlQura',1:'Karachi',15:'MoonsightingCommittee',13:'Turkey'};
 let PR=LS.get('prayer',{city:'',country:'Ireland',method:3,school:0});
 const PRAYERS=['Fajr','Dhuhr','Asr','Maghrib','Isha'];
-let PT=LS.get('ptimes',null),ptLoading=false;
+let PT=null,ptLoading=false;
+function prCoords(){
+  if(PR.lat!=null&&PR.lon!=null&&PR.lat!==''&&PR.lon!=='')return [+PR.lat,+PR.lon];
+  const k=Object.keys(CITIES).find(c=>c.toLowerCase()===String(PR.city||'').trim().toLowerCase());return k?CITIES[k]:null;
+}
 async function loadPrayerTimes(force){
-  if(!PR.city)return;const t=today(),key=`${PR.city}|${PR.country}|${PR.method}|${PR.school}`;
+  if(!PR.city&&PR.lat==null)return;
+  const t=today(),key=`${PR.city}|${PR.lat}|${PR.lon}|${PR.method}|${PR.school}`;
   if(!force&&PT&&PT.date===t&&PT.key===key)return;
+  const c=prCoords();if(!c){PT={date:t,key,error:'city'};if(VIEW==='home')renderHome();return}
   if(ptLoading)return;ptLoading=true;
-  try{const [y,m,d]=t.split('-');
-    const r=await fetch(`https://api.aladhan.com/v1/timingsByCity/${d}-${m}-${y}?city=${encodeURIComponent(PR.city)}&country=${encodeURIComponent(PR.country)}&method=${PR.method}&school=${PR.school}&latitudeAdjustmentMethod=3`);
-    const j=await r.json();if(j.code!==200)throw new Error(j.data||'not found');
-    PT={date:t,key,t:Object.fromEntries(['Fajr','Sunrise',...PRAYERS.slice(1)].map(k=>[k,j.data.timings[k].slice(0,5)]))};LS.set('ptimes',PT);
-  }catch(e){toast('Prayer times: city not found or offline')}
+  try{
+    await loadScript(ADHAN);const A=window.adhan,co=new A.Coordinates(c[0],c[1]);
+    const p=A.CalculationMethod[METHODS[PR.method]||'MuslimWorldLeague']();
+    p.madhab=PR.school?A.Madhab.Hanafi:A.Madhab.Shafi;p.highLatitudeRule=A.HighLatitudeRule.recommended(co);
+    const pt=new A.PrayerTimes(co,new Date(),p),f=d=>d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false});
+    PT={date:t,key,t:{Fajr:f(pt.fajr),Sunrise:f(pt.sunrise),Dhuhr:f(pt.dhuhr),Asr:f(pt.asr),Maghrib:f(pt.maghrib),Isha:f(pt.isha)},qibla:Math.round(A.Qibla(co))};
+  }catch(e){PT={date:t,key,error:'lib'}}
   ptLoading=false;if(VIEW==='home')renderHome();
 }
 function nextPrayer(){
-  if(!PT||PT.date!==today())return null;const now=new Date(),mins=now.getHours()*60+now.getMinutes();
-  for(const p of PRAYERS){const [h,m]=PT.t[p].split(':').map(Number),v=h*60+m;if(v>mins)return {p,in:v-mins}}return null;
+  if(!PT||PT.date!==today()||!PT.t)return null;const now=new Date(),mins=now.getHours()*60+now.getMinutes();
+  for(const p of PRAYERS){const [hh,mm]=PT.t[p].split(':').map(Number),v=hh*60+mm;if(v>mins)return {p,in:v-mins}}return null;
 }
 function prayerCard(){
-  if(!PR.city)return `<div class="card"><div class="eyebrow">Salah</div><p class="muted" style="margin:6px 0 10px">Add your city to get today's prayer times and build your routine around them.</p><button class="btn ghost block" onclick="go('me');setTimeout(()=>$('#pr_city')?.focus(),300)">Set city</button></div>`;
-  if(!PT||PT.date!==today()){loadPrayerTimes();return `<div class="card"><div class="eyebrow">Salah</div><p class="muted">Loading prayer times for ${esc(PR.city)}…</p></div>`}
+  if(!PR.city&&PR.lat==null)return `<div class="card"><div class="eyebrow">Salah</div><p class="muted" style="margin:6px 0 10px">Add your city to get today's prayer times and Qibla direction, calculated on your phone.</p><button class="btn ghost block" onclick="go('me');setTimeout(()=>$('#pr_city')?.focus(),300)">Set city</button></div>`;
+  if(!PT||PT.date!==today()){loadPrayerTimes();return `<div class="card"><div class="eyebrow">Salah</div><p class="muted">Calculating prayer times…</p></div>`}
+  if(PT.error)return `<div class="card"><div class="eyebrow">Salah</div><p class="muted" style="margin:6px 0 10px">${PT.error==='city'?`"${esc(PR.city)}" isn't in the built-in list — pick a listed city or enter coordinates in Me.`:'Prayer-time calculator could not load — check your connection.'}</p><button class="btn ghost block" onclick="go('me')">Prayer settings</button></div>`;
   const d=today(),done=H.log[d]||[],nx=nextPrayer();
-  return `<div class="card"><div class="row" style="justify-content:space-between"><div class="eyebrow">Salah · ${esc(PR.city)}</div><span class="tiny">${nx?`${nx.p} in ${Math.floor(nx.in/60)?Math.floor(nx.in/60)+'h ':''}${nx.in%60}m`:'Isha passed'}</span></div>
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div class="eyebrow">Salah · ${esc(PR.city||'custom location')}</div><span class="tiny">${nx?`${nx.p} in ${Math.floor(nx.in/60)?Math.floor(nx.in/60)+'h ':''}${nx.in%60}m`:'Isha passed'}</span></div>
     <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px">${PRAYERS.map(p=>{const on=done.includes('p_'+p),isN=nx?.p===p;
       return `<button onclick="togglePrayer('${p}')" style="padding:10px 2px;border-radius:12px;border:1px solid ${isN?'var(--amber)':'var(--line)'};background:${on?'rgba(232,166,74,.16)':'var(--glass)'};text-align:center">
         <div class="tiny" style="color:${on?'var(--amber2)':'var(--dim)'}">${p}</div><div style="font-weight:600;font-size:14px">${PT.t[p]}</div><div style="height:14px;margin-top:2px">${on?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e8a64a" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg>':''}</div></button>`}).join('')}</div>
-    <div class="tiny" style="margin-top:8px">Sunrise ${PT.t.Sunrise} · tap each prayer once prayed · times via Aladhan, method ${PR.method}${PR.school?' · Hanafi Asr':''}</div></div>`;
+    <div class="row" style="justify-content:space-between;margin-top:8px"><span class="tiny">Sunrise ${PT.t.Sunrise} · tap each prayer once prayed</span>
+      <span class="tiny" style="display:flex;align-items:center;gap:5px">Qibla ${PT.qibla}°<svg width="16" height="16" viewBox="0 0 24 24" style="transform:rotate(${PT.qibla}deg)"><path d="M12 3l4 9h-8z" fill="#e8a64a"/><path d="M12 21V12" stroke="#e8a64a" stroke-width="2"/></svg></span></div></div>`;
 }
 function togglePrayer(p){
   const d=today();H.log[d]=H.log[d]||[];const k='p_'+p,i=H.log[d].indexOf(k);i>-1?H.log[d].splice(i,1):H.log[d].push(k);
@@ -1325,7 +1402,7 @@ function togglePrayer(p){
   if(all&&si<0)H.log[d].push('salah');if(!all&&si>-1)H.log[d].splice(si,1);
   LS.set('habits',H);renderHome();
 }
-function savePrayer(){PR={city:$('#pr_city').value.trim(),country:$('#pr_country').value.trim()||'Ireland',method:+$('#pr_method').value,school:+$('#pr_school').value};LS.set('prayer',PR);PT=null;loadPrayerTimes(true);toast(PR.city?'Prayer settings saved':'Prayer times off')}
+function savePrayer(){const la=$('#pr_lat').value.trim(),lo=$('#pr_lon').value.trim();PR={city:$('#pr_city').value.trim(),country:'',method:+$('#pr_method').value,school:+$('#pr_school').value,lat:la===''?null:+la,lon:lo===''?null:+lo};LS.set('prayer',PR);PT=null;loadPrayerTimes(true);toast(PR.city||PR.lat!=null?'Prayer settings saved':'Prayer times off')}
 setInterval(()=>{if(VIEW==='home'&&!locked&&PT&&!$('#sheet').classList.contains('open'))renderHome()},60000);
 
 /* ---------------- boot ---------------- */
@@ -1335,7 +1412,8 @@ $('#camIn').onchange=e=>{addFiles(e.target.files);e.target.value=''};
 $('#importIn').onchange=e=>{if(e.target.files[0])importData(e.target.files[0]);e.target.value=''};
 document.addEventListener('paste',e=>{if(VIEW!=='scan')return;const f=[...e.clipboardData.files].filter(x=>x.type.startsWith('image/'));if(f.length)addFiles(f)});
 (async()=>{
-  try{await DB.open()}catch(e){DB.db=null}
+  if(INART){$('#greet').textContent='Connecting to Claude…';await CLOUD.init();if(CLOUD.ready)reloadState()}
+  if(!CLOUD.ready){try{await DB.open()}catch(e){DB.db=null}}
   SCANS=await DB.all();
   if(LOCK)showLock();
   go('home');

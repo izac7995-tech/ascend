@@ -201,8 +201,10 @@ const IC = {
   physique:'<path d="M12 5a2 2 0 1 0 0-.01"/><path d="M5 9l4-1h6l4 1M9 8l-1 6 1 7M15 8l1 6-1 7M9 14h6"/>',
   frame:'<path d="M12 2v20M8 5h8M9 22h6"/><path d="M5 9h3M5 13h3M5 17h3"/>',
   food:'<path d="M4 13h16a8 8 0 0 1-16 0z"/><path d="M8 9c0-2 2-2 2-4M13 9c0-2 2-2 2-4"/>',
-  product:'<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M7 8h10M10 12h4M10 15h4"/>'
+  product:'<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M7 8h10M10 12h4M10 15h4"/>',
+  style:'<path d="M8 3l4 3 4-3 4 4-3 3v11H7V10L4 7z"/><circle cx="12" cy="13" r="1.5"/>'
 };
+const MEASURE=c=>c==='face'||c==='style';
 const svg = (k,cls='ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
 
 const CATS = {
@@ -216,6 +218,18 @@ const CATS = {
     prompt:`Assess physique: estimated body-fat range, muscle development per region (shoulders/delts, chest, arms, back/lats, core, legs), V-taper (shoulder-to-waist), proportions and lagging parts, posture visible (anterior pelvic tilt, rounded shoulders, forward head). In "detected" include body-fat estimate, frame type, biggest lagging area. Give a training split (days/week, key compound lifts, sets x reps, progressive overload), daily calorie direction (cut/recomp/lean bulk with sensible rate), protein target in g/day from their weight (1.6–2.2 g/kg), steps, sleep. Natural only.`},
   frame:{label:'Posture & Frame',core:true,weight:0.9,hint:'Full body standing relaxed: front and side, shoes off, camera at hip height.',
     prompt:`Assess posture and frame: forward head, rounded shoulders, kyphosis, anterior/posterior pelvic tilt, scoliosis signs, knee/foot alignment, how tall they present versus could present, shoulder width relative to hips. In "detected" include main posture fault and how much apparent height it may be costing (rough, honest). Height & bone mass: be honest — once growth plates close height doesn't increase; what helps is posture correction, core/back strength, and body composition. For bone mass give evidence-based levers: heavy resistance training and impact work, adequate calcium (food first), vitamin D (Irish winters — suggest discussing D3 with a pharmacist/GP), protein, not smoking/vaping, sleep. Include specific corrective exercises (e.g. chin tucks, face pulls, dead hangs, glute bridges, hip flexor stretches) with sets/reps.`},
+  style:{label:'Style & Colour',core:true,weight:0.8,hint:'1 front-on face photo in natural daylight (no filter, no makeup) + 1 full-body photo of a usual outfit.',
+    prompt:`Assess style, colouring and overall presentation:
+- Archetype: their dominant aesthetic archetype and secondary one (e.g. Classic, Rugged, Refined/Gentleman, Pretty-boy/Soft, Boy-next-door, Dramatic/Striking, Athletic, Creative/Artsy, Old-money, Streetwear). Explain which features create it and how to lean into it rather than fight it.
+- Perceived age: the age they visually read as (a range), versus their real age, and what is making them look older or younger.
+- First impression: 3–5 traits strangers likely read from their face and presentation (e.g. approachable, intimidating, serious, trustworthy, youthful) and how to shift it if wanted.
+- Contrast: facial contrast level (low / medium / high) between skin, hair, brows and eyes; use the measured luminance values if provided. Explain what that means for clothing contrast (e.g. high-contrast faces suit sharp light/dark outfits; low-contrast faces suit tonal outfits).
+- Colour season (12-season system, e.g. Deep Winter, Soft Autumn, True Summer) with undertone (warm/cool/neutral) and depth.
+- palette: 8 best colours and 4 to avoid, each with a hex code and a short "use" note (use="best" or "avoid").
+- Current outfit/fit: how well it fits their archetype, proportions, colouring; specific upgrades (fit, length, neckline, layers, shoes, glasses frames).
+- Hair & beard direction for the archetype.
+In "detected" include: Archetype, Secondary archetype, Perceived age, Contrast, Colour season, Undertone. Score = how well their current presentation uses what they have.
+Modesty: men's clothing should cover navel to knee; no gold jewellery or silk for men (silver rings are fine); nothing see-through or extremely tight. Fragrance: alcohol-free attar/oil is an option worth mentioning.`},
   food:{label:'Meal',core:false,weight:0,hint:'Photo of your plate or meal from above. Add notes (portion, ingredients, where from).',
     prompt:`Assess the meal: identify the foods, estimate portion, calories and macros (protein/carbs/fat) as ranges, processing level (NOVA 1–4), organicness/whole-food quality, micronutrient density, fibre, added sugar/seed-oil/fried load, how well it serves their goal (body composition, skin, energy). In "detected" include est. calories, est. protein, NOVA level, organic/whole-food rating. Score = how good this meal is for THEM. Give specific swaps to upgrade it. Halal: judge whether the meat/ingredients are likely halal or doubtful and why.`},
   product:{label:'Product',core:false,weight:0,hint:'Clear photo of the ingredients list + the front label. Skincare, supplement, haircare or packaged food.',
@@ -225,7 +239,7 @@ const CORE = Object.keys(CATS).filter(k=>CATS[k].core);
 
 const SCHEMA = {
   type:'object',additionalProperties:false,
-  required:['score','potential','confidence','headline','verdict','photo_note','detected','breakdown','strengths','weaknesses','actions','avoid','halal'],
+  required:['score','potential','confidence','headline','verdict','photo_note','detected','breakdown','strengths','weaknesses','actions','avoid','halal','palette'],
   properties:{
     score:{type:'number'},potential:{type:'number'},
     confidence:{type:'string',enum:['low','medium','high']},
@@ -237,6 +251,7 @@ const SCHEMA = {
     actions:{type:'array',items:{type:'object',additionalProperties:false,required:['priority','title','detail','timeframe','habit'],properties:{
       priority:{type:'string',enum:['high','medium','low']},title:{type:'string'},detail:{type:'string'},timeframe:{type:'string'},habit:{type:'boolean'}}}},
     avoid:{type:'array',items:{type:'string'}},
+    palette:{type:'array',items:{type:'object',additionalProperties:false,required:['name','hex','use'],properties:{name:{type:'string'},hex:{type:'string'},use:{type:'string',enum:['best','avoid']}}}},
     halal:{type:'object',additionalProperties:false,required:['status','notes','flags'],properties:{
       status:{type:'string',enum:['halal','doubtful','haram','not_applicable']},notes:{type:'string'},flags:{type:'array',items:{type:'string'}}}}
   }
@@ -364,25 +379,34 @@ function renderHome(){
 }
 function toggleHabit(id){const d=today();H.log[d]=H.log[d]||[];const i=H.log[d].indexOf(id);i>-1?H.log[d].splice(i,1):H.log[d].push(id);LS.set('habits',H);renderHome()}
 
-function startScan(cat){scanCat=cat;pending=[];go('scan')}
+let scanNote='',pendingProduct=null,pendingMetrics=null,metricsBusy=false;
+function resetPending(){pending=[];pendingProduct=null;pendingMetrics=null;scanNote=''}
+function startScan(cat){scanCat=cat;resetPending();go('scan')}
+function setCat(k){if(k!==scanCat){scanCat=k;pendingProduct=null;pendingMetrics=null;if(MEASURE(k)&&pending.length)runFaceMetrics()}renderScan()}
 function renderScan(){
   let html=`<div class="eyebrow">New scan</div><h2 class="display" style="font-size:32px;margin:2px 0 12px">What are we rating?</h2><div class="grid3" style="margin-bottom:14px">`;
-  Object.keys(CATS).forEach(k=>html+=`<button class="tile cat ${k===scanCat?'on':''}" onclick="scanCat='${k}';renderScan()" style="padding:12px 10px">${svg(k)}<div class="t" style="margin-top:22px;font-size:11px">${CATS[k].label}</div></button>`);
+  Object.keys(CATS).forEach(k=>html+=`<button class="tile cat ${k===scanCat?'on':''}" onclick="setCat('${k}')" style="padding:12px 10px">${svg(k)}<div class="t" style="margin-top:22px;font-size:11px">${CATS[k].label}</div></button>`);
   html+=`</div><div class="card"><h3>${CATS[scanCat].label}</h3><p class="muted">${CATS[scanCat].hint}</p>
     <div class="drop" style="margin-top:14px"><div class="row" style="justify-content:center;gap:10px">
       <button class="btn ghost" onclick="$('#camIn').click()">Camera</button><button class="btn ghost" onclick="$('#fileIn').click()">Upload photos</button></div>
       <div class="tiny" style="margin-top:10px">Up to 4 photos. Resized on your phone before sending.</div>
-      <div class="thumbs" id="thumbs">${pending.map((p,i)=>`<div class="th"><img src="${p.thumb}"><button onclick="pending.splice(${i},1);renderScan()">×</button></div>`).join('')}</div></div>
-    <label class="f">Context (optional)</label><textarea class="i" id="scanNote" placeholder="${scanCat==='food'?'e.g. chicken from local takeaway, large portion':scanCat==='product'?'e.g. moisturiser I use twice daily':'e.g. what bothers you most, current routine'}"></textarea>
-    <button class="btn primary block" style="margin-top:14px" onclick="runScan()" ${pending.length||scanCat==='food'||scanCat==='product'?'':'disabled'}>Analyse — no sugarcoating</button>
+      <div class="thumbs" id="thumbs">${pending.map((p,i)=>`<div class="th"><img src="${p.thumb}"><button onclick="pending.splice(${i},1);if(MEASURE(scanCat))runFaceMetrics();renderScan()">×</button></div>`).join('')}</div></div>
+    ${scanCat==='product'?`<div class="row" style="margin-top:12px"><button class="btn ghost" onclick="openScanner()" style="flex:none">${BARCODE_SVG} Barcode</button>
+      <input class="i" id="bcIn" inputmode="numeric" placeholder="or type the number" onkeydown="if(event.key==='Enter')lookupBarcode(this.value)"><button class="btn ghost" style="flex:none" onclick="lookupBarcode($('#bcIn').value)">Go</button></div>
+      ${pendingProduct?productCard(pendingProduct,true):''}`:''}
+    ${MEASURE(scanCat)?`<div class="tiny" style="margin-top:12px">${metricsBusy?'Measuring your face on-device…':pendingMetrics?.ok?`Measured ${pendingMetrics.items.length} ratios on-device from photo ${pendingMetrics.photo+1}. They'll be sent with your scan.`:pendingMetrics?.error?`Measurements: ${esc(pendingMetrics.error)}`:'A front-on photo also gets 12 on-device landmark measurements vs population norms.'}</div>`:''}
+    <label class="f">Context (optional)</label><textarea class="i" id="scanNote" oninput="scanNote=this.value" placeholder="${scanCat==='food'?'e.g. chicken from local takeaway, large portion':scanCat==='product'?'e.g. moisturiser I use twice daily':'e.g. what bothers you most, current routine'}">${esc(scanNote)}</textarea>
+    <button class="btn primary block" style="margin-top:14px" onclick="runScan()" ${(pending.length||pendingProduct||scanCat==='food'||scanCat==='product')&&!metricsBusy?'':'disabled'}>Analyse — no sugarcoating</button>
     <p class="tiny" style="margin-top:10px">Full photos are never stored — only a small thumbnail stays on this device.</p></div>`;
   $('#v-scan').innerHTML=html;
 }
 async function addFiles(files){
   for(const f of [...files].slice(0,4-pending.length)){
-    try{const img=await loadImg(f);pending.push({data:toJpeg(img,1280,.86).split(',')[1],thumb:toJpeg(img,200,.7)})}catch(e){toast('Could not read one image')}
+    try{const img=await loadImg(f);pending.push({img,data:toJpeg(img,1280,.86).split(',')[1],thumb:toJpeg(img,200,.7)})}catch(e){toast('Could not read one image')}
   }
   renderScan();
+  if(MEASURE(scanCat))runFaceMetrics();
+  if(scanCat==='product'&&!pendingProduct)tryDecodeFromPhotos();
 }
 function loadImg(f){return new Promise((res,rej)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{res(i);URL.revokeObjectURL(u)};i.onerror=rej;i.src=u})}
 function toJpeg(img,max,q){const s=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
@@ -423,11 +447,13 @@ HALAL — the user is Muslim. Every recommendation must be permissible:
 - Flag haram or doubtful ingredients: pork and derivatives, non-halal gelatin (E441), carmine/cochineal (E120), L-cysteine (E920) of animal/hair origin, E471/E472 and other emulsifiers of unknown animal source, animal glycerin/stearic acid/collagen of unknown source, shellac (E904), alcohol/ethanol in food or drink, vanilla extract with alcohol, wine/beer derivatives, non-halal meat.
 - Cosmetics: many scholars permit synthetic/denatured alcohol in topicals — note it, don't fear-monger. Flag animal-derived ingredients of unknown origin.
 - Supplements: recommend halal-certified or vegetarian capsules; flag gelatin capsules.
-- Grooming: never advise shaving off the beard — shape, line and maintain it. Do not recommend plucking/threading/shaping eyebrows (an-namas); at most trimming overly long strays, noting they should follow their scholar. No tattoos. Never recommend alcohol or pork.
+- Grooming: never advise shaving off the beard — shape, line and maintain it. Do not recommend plucking/threading/shaping eyebrows (an-namas); at most trimming overly long strays, noting they should follow their scholar. No tattoos. Men: no gold jewellery or silk clothing. Never recommend alcohol or pork.
 - halal.status = "not_applicable" when there's nothing halal-relevant (e.g. a face or posture scan), with a brief note.
 
 OUTPUT
-Return only JSON matching the schema. actions: 4–8 items ordered by impact; each is specific (what, how much, how often, how long until visible). habit=true for things done daily/weekly. avoid: specific things to stop doing. headline: one punchy line (max 12 words). verdict: 3–5 sentences, the honest summary.
+Return only JSON matching the schema. actions: 4–8 items ordered by impact; each is specific (what, how much, how often, how long until visible). habit=true for things done daily/weekly. avoid: specific things to stop doing. headline: one punchy line (max 12 words). verdict: 3–5 sentences, the honest summary. palette: leave empty [] unless the category asks for colours.
+If on-device landmark measurements or a product database record are included, treat them as objective data and reference them.
+Never speculate about who (which ages, races or groups) would be attracted to the user — focus on their own presentation.
 
 CATEGORY: ${CATS[cat].label}
 ${CATS[cat].prompt}`;
@@ -462,22 +488,266 @@ function parseJSON(t){try{return JSON.parse(t)}catch{const a=t.indexOf('{'),b=t.
 
 async function runScan(){
   if(!S.key){toast('Add your Anthropic API key first');go('me');return}
-  const note=$('#scanNote')?.value.trim()||'';
-  if(!pending.length&&!note){toast('Add a photo or describe it');return}
+  const note=scanNote.trim();
   const cat=scanCat;
+  const product=cat==='product'?pendingProduct:null, metrics=MEASURE(cat)&&pendingMetrics?.ok?pendingMetrics:null;
+  if(!pending.length&&!note&&!product){toast('Add a photo, barcode or description');return}
   loading(true,`Analysing ${CATS[cat].label.toLowerCase()}`,'Running a full assessment. Up to a minute.');
   try{
     const prev=latest(cat);
     const content=[...pending.map(p=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:p.data}})),
-      {type:'text',text:`Analyse my ${CATS[cat].label.toLowerCase()}.${note?`\nContext from me: ${note}`:''}${prev?`\nMy previous ${CATS[cat].label} score was ${prev.result.score} on ${fmtDate(prev.date)} (headline: "${prev.result.headline}"). Note progress or regression honestly.`:''}`}];
+      {type:'text',text:`Analyse my ${CATS[cat].label.toLowerCase()}.${note?`\nContext from me: ${note}`:''}${prev?`\nMy previous ${CATS[cat].label} score was ${prev.result.score} on ${fmtDate(prev.date)} (headline: "${prev.result.headline}"). Note progress or regression honestly.`:''}${product?'\n\n'+productText(product):''}${metrics?'\n\n'+metricsText(metrics):''}`}];
     const {text}=await claude({system:systemPrompt(cat),messages:[{role:'user',content}],output_config:{format:{type:'json_schema',schema:SCHEMA}}});
     const result=parseJSON(text);
     result.score=+(+result.score).toFixed(1);result.potential=+(+result.potential).toFixed(1);
     const scan={id:'s'+Date.now(),cat,date:Date.now(),note,thumbs:pending.map(p=>p.thumb),result};
-    await DB.put(scan);SCANS.unshift(scan);pending=[];
+    if(product)scan.product=product;
+    if(metrics){const {img,...m}=metrics;scan.metrics=m}
+    await DB.put(scan);SCANS.unshift(scan);resetPending();
     loading(false);openScan(scan.id);
   }catch(e){loading(false);toast(e.message,5000)}
 }
+
+/* ================================================================
+   BARCODE → Open Food Facts / Open Beauty Facts
+   Data © Open Food Facts contributors, ODbL. No key required.
+   ================================================================ */
+const BARCODE_SVG='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5v14M7 5v14M10 5v14M14 5v14M16 5v14M20 5v14"/></svg>';
+const ZXING='https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/zxing-browser.min.js';
+// Locally-known doubtful/haram additives (source-dependent). Shown instantly; Claude does the full review.
+const E_FLAGS={E120:'Carmine/cochineal (insect) — avoided by most',E441:'Gelatine — haram unless halal-certified source',E422:'Glycerol — may be animal-derived',E470a:'Fatty-acid salts — may be animal-derived',E470b:'Fatty-acid salts — may be animal-derived',E471:'Mono/diglycerides — may be animal-derived',
+  E472a:'Fatty-acid esters — may be animal-derived',E472b:'Fatty-acid esters — may be animal-derived',E472c:'Fatty-acid esters — may be animal-derived',E472e:'Fatty-acid esters — may be animal-derived',E473:'Sucrose esters — may be animal-derived',E475:'Polyglycerol esters — may be animal-derived',
+  E476:'PGPR — usually plant (castor), verify',E477:'Propylene glycol esters — may be animal-derived',E481:'Sodium stearoyl lactylate — may be animal-derived',E482:'Calcium stearoyl lactylate — may be animal-derived',E491:'Sorbitan monostearate — may be animal-derived',
+  E542:'Bone phosphate — animal bone',E570:'Stearic acid — may be animal-derived',E572:'Magnesium stearate — may be animal-derived',E631:'Disodium inosinate — sometimes from meat/fish',E635:'Ribonucleotides — sometimes from meat/fish',E904:'Shellac (insect resin) — disputed',E920:'L-cysteine — may be from hair/feathers',E1510:'Ethanol'};
+const WORD_FLAGS=/\b(gelatine?|pork|lard|bacon|ham|pancetta|wine|beer|rum|brandy|liqueur|alcohol|ethanol|carmine|cochineal|shellac|l-cysteine|collagen|lanolin|tallow|rennet)\b/gi;
+
+let scanStream=null,scanTimer=null,zxControls=null;
+async function openScanner(){
+  if(!navigator.mediaDevices?.getUserMedia){toast('Camera not available here — type the barcode instead');return}
+  const ov=document.createElement('div');ov.id='scanner';
+  ov.innerHTML=`<div style="position:fixed;inset:0;z-index:80;background:#000;display:flex;flex-direction:column">
+    <video id="scanVid" playsinline muted style="flex:1;width:100%;object-fit:cover"></video>
+    <div style="position:absolute;left:10%;right:10%;top:38%;height:22%;border:2px solid var(--amber);border-radius:16px;box-shadow:0 0 0 9999px rgba(0,0,0,.45)"></div>
+    <div style="position:absolute;top:calc(20px + var(--safe-t));left:0;right:0;text-align:center" class="muted" id="scanMsg">Point at the barcode</div>
+    <button class="btn ghost" style="position:absolute;bottom:calc(30px + var(--safe-b));left:50%;transform:translateX(-50%)" onclick="closeScanner()">Cancel</button></div>`;
+  document.body.appendChild(ov);
+  try{
+    scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
+    const v=$('#scanVid');v.srcObject=scanStream;await v.play();
+    let det=null;
+    if('BarcodeDetector' in window){try{const f=await BarcodeDetector.getSupportedFormats();if(f.includes('ean_13'))det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e'].filter(x=>f.includes(x))})}catch{}}
+    if(det){scanTimer=setInterval(async()=>{try{const c=await det.detect(v);if(c[0])gotBarcode(c[0].rawValue)}catch{}},250)}
+    else{await loadScript(ZXING);const r=new ZXingBrowser.BrowserMultiFormatReader();zxControls=await r.decodeFromVideoElement(v,(res)=>{if(res)gotBarcode(res.getText())})}
+  }catch(e){closeScanner();toast(e.name==='NotAllowedError'?'Camera permission denied':'Scanner failed — type the barcode instead',4000)}
+}
+function closeScanner(){clearInterval(scanTimer);try{zxControls?.stop()}catch{}zxControls=null;scanStream?.getTracks().forEach(t=>t.stop());scanStream=null;$('#scanner')?.remove()}
+function gotBarcode(code){closeScanner();navigator.vibrate?.(60);lookupBarcode(code)}
+function loadScript(src){return new Promise((res,rej)=>{if(document.querySelector(`script[src="${src}"]`))return res();const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+async function tryDecodeFromPhotos(){
+  if(!('BarcodeDetector' in window))return;
+  try{const det=new BarcodeDetector();for(const p of pending){const c=await det.detect(p.img);if(c[0]){toast('Barcode found in photo');return lookupBarcode(c[0].rawValue)}}}catch{}
+}
+async function lookupBarcode(raw){
+  const code=String(raw||'').replace(/\D/g,'');
+  if(code.length<8){toast('That barcode looks too short');return}
+  loading(true,'Looking up product','Checking Open Food Facts and Open Beauty Facts.');
+  const fields='code,product_name,product_name_en,brands,quantity,image_front_small_url,ingredients_text,ingredients_text_en,additives_tags,allergens_tags,labels_tags,nova_group,nutriscore_grade,ingredients_analysis_tags,categories_tags,nutriments';
+  try{
+    let p=null,src='';
+    for(const [host,name] of [['world.openfoodfacts.org','Open Food Facts'],['world.openbeautyfacts.org','Open Beauty Facts']]){
+      try{const r=await fetch(`https://${host}/api/v2/product/${code}.json?fields=${fields}`);const j=await r.json();if(j.status===1&&j.product){p=j.product;src=name;break}}catch{}
+    }
+    loading(false);
+    if(!p){toast('Not in the database — take a photo of the ingredients instead',4500);return}
+    pendingProduct=summariseProduct(p,src,code);renderScan();
+  }catch(e){loading(false);toast('Lookup failed — check your connection')}
+}
+function summariseProduct(p,src,code){
+  const n=p.nutriments||{},ing=p.ingredients_text_en||p.ingredients_text||'';
+  const additives=(p.additives_tags||[]).map(t=>t.replace(/^en:/,'').toUpperCase());
+  const labels=(p.labels_tags||[]).map(t=>t.replace(/^[a-z]{2}:/,''));
+  const flags=[];
+  additives.forEach(a=>{const k=a.replace(/[^A-Z0-9a-z]/g,'');const hit=E_FLAGS[k]||E_FLAGS[k.replace(/[a-z]$/,'')];if(hit)flags.push(`${a}: ${hit}`)});
+  const words=[...new Set((ing.match(WORD_FLAGS)||[]).map(w=>w.toLowerCase()))];words.forEach(w=>flags.push(`Ingredient mentions "${w}"`));
+  const num=v=>v==null||v===''?null:Math.round(+v*10)/10;
+  return {code,source:src,name:p.product_name_en||p.product_name||'Unnamed product',brand:p.brands||'',qty:p.quantity||'',image:p.image_front_small_url||'',
+    ingredients:ing.slice(0,2500),additives,labels,halalLabel:labels.some(l=>/halal/.test(l)),organic:labels.some(l=>/organic|bio\b|eu-organic/.test(l)),
+    nova:p.nova_group||null,nutriscore:(p.nutriscore_grade||'').toUpperCase()||null,
+    analysis:(p.ingredients_analysis_tags||[]).map(t=>t.replace(/^en:/,'')),
+    allergens:(p.allergens_tags||[]).map(t=>t.replace(/^en:/,'')),
+    per100:{kcal:num(n['energy-kcal_100g']),protein:num(n.proteins_100g),carbs:num(n.carbohydrates_100g),sugar:num(n.sugars_100g),fat:num(n.fat_100g),satfat:num(n['saturated-fat_100g']),fibre:num(n.fiber_100g),salt:num(n.salt_100g)},
+    flags};
+}
+function productText(p){
+  const n=p.per100,nut=Object.entries(n).filter(([,v])=>v!=null).map(([k,v])=>`${k} ${v}`).join(', ');
+  return `PRODUCT DATABASE RECORD (${p.source}, barcode ${p.code}) — treat as authoritative for ingredients; photos may add detail.
+Name: ${p.name}${p.brand?` — ${p.brand}`:''}${p.qty?` (${p.qty})`:''}
+Ingredients: ${p.ingredients||'not listed in database'}
+Additives: ${p.additives.join(', ')||'none listed'}
+Labels: ${p.labels.join(', ')||'none'}${p.halalLabel?' [HALAL LABEL PRESENT]':''}
+NOVA group: ${p.nova??'unknown'} · Nutri-Score: ${p.nutriscore??'unknown'}
+Analysis tags: ${p.analysis.join(', ')||'none'} · Allergens: ${p.allergens.join(', ')||'none listed'}
+${nut?`Per 100g: ${nut}`:''}
+Pre-screen flags (keyword/E-number match, verify each): ${p.flags.join('; ')||'none'}`;
+}
+function productCard(p,pending){
+  const nova=p.nova?`<span class="chip">NOVA <b>${p.nova}</b></span>`:'',ns=p.nutriscore?`<span class="chip">Nutri-Score <b>${esc(p.nutriscore)}</b></span>`:'';
+  const n=p.per100;
+  return `<div class="card" style="margin-top:12px;${pending?'background:rgba(232,166,74,.05);border-color:rgba(232,166,74,.3)':''}">
+    <div class="row" style="align-items:flex-start">${p.image?`<img src="${esc(p.image)}" style="width:56px;height:56px;object-fit:contain;border-radius:10px;background:#fff;flex:none" referrerpolicy="no-referrer">`:''}
+    <div style="flex:1;min-width:0"><div class="eyebrow">${esc(p.source)} · ${esc(p.code)}</div><b style="display:block">${esc(p.name)}</b><span class="tiny">${esc(p.brand)} ${esc(p.qty)}</span></div>
+    ${pending?`<button class="tiny" onclick="pendingProduct=null;renderScan()">Remove</button>`:''}</div>
+    <div class="chips" style="margin-top:10px">${p.halalLabel?'<span class="chip" style="border-color:rgba(143,191,122,.5)"><b style="color:#b6d8a7">Halal label</b></span>':''}${p.organic?'<span class="chip"><b>Organic</b></span>':''}${nova}${ns}
+      ${n.kcal!=null?`<span class="chip">${n.kcal} kcal<small class="tiny">/100g</small></span>`:''}${n.protein!=null?`<span class="chip">Protein <b>${n.protein}g</b></span>`:''}${n.sugar!=null?`<span class="chip">Sugar <b>${n.sugar}g</b></span>`:''}</div>
+    ${p.flags.length?`<ul class="l neg" style="margin-top:8px">${p.flags.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>`:'<p class="tiny" style="margin-top:8px">No E-number or keyword red flags in the database record.</p>'}
+    <p class="tiny" style="margin-top:8px">Data © Open Food Facts contributors (ODbL). Flags are a pre-screen — confirm with a halal certifier when it matters.</p></div>`;
+}
+
+/* ================================================================
+   FACE MEASUREMENTS — MediaPipe Face Landmarker (Apache-2.0), on-device.
+   Norms: "Facial measurement norms and face shape statistics by The Face Report
+   (https://thefacereport.com/guides/facial-measurement-norms), CC BY 4.0".
+   Changes: percentiles linearly interpolated; symmetry & face-shape are ASCEND's own formulas.
+   ================================================================ */
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MP_MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const PCT_KEYS=[5,10,25,50,75,90,95];
+const NORMS=[
+  {id:'canthal-tilt',label:'Canthal tilt',unit:'°',p:[-1.0,-0.2,1.3,2.8,4.3,5.7,6.5],band:[0.5,5.5]},
+  {id:'eye-spacing',label:'Eye spacing',p:[1.09,1.12,1.18,1.25,1.32,1.40,1.45],band:[1.14,1.36]},
+  {id:'fwhr',label:'Face width-to-height (fWHR)',p:[1.80,1.86,1.95,2.06,2.17,2.30,2.39],band:[1.9,2.2]},
+  {id:'facial-index',label:'Face length-to-width',p:[1.11,1.14,1.18,1.22,1.27,1.31,1.34],band:null},
+  {id:'ipd',label:'Pupil distance / face width',p:[0.43,0.45,0.46,0.48,0.50,0.51,0.52],band:[0.45,0.51]},
+  {id:'midface',label:'Midface length',p:[0.39,0.40,0.41,0.43,0.45,0.46,0.47],band:[0.40,0.46]},
+  {id:'lower-third',label:'Lower face length',p:[0.37,0.38,0.39,0.41,0.42,0.44,0.45],band:[0.38,0.43]},
+  {id:'mandible-width',label:'Jaw-to-cheekbone width',p:[0.75,0.76,0.77,0.79,0.81,0.83,0.84],band:[0.76,0.82]},
+  {id:'mouth-width',label:'Mouth width / face width',p:[0.32,0.33,0.35,0.37,0.40,0.43,0.45],band:[0.34,0.41]},
+  {id:'nose-width',label:'Nose / mouth width',p:[0.72,0.75,0.80,0.84,0.88,0.92,0.94],band:[0.76,0.90]},
+  {id:'nose-face',label:'Nose length / face height',p:[0.19,0.19,0.20,0.21,0.21,0.22,0.23],band:[0.19,0.23]},
+  {id:'lip-ratio',label:'Lip fullness',p:[0.27,0.29,0.34,0.39,0.44,0.50,0.53],band:[0.30,0.48]}
+];
+const SHAPE_SHARE={Oval:49.0,Oblong:14.5,Square:14.3,Round:9.9,Heart:6.9,Diamond:5.4};
+const SYM_PAIRS=[[33,263,'eye'],[133,362,'eye'],[159,386,'eye'],[145,374,'eye'],[107,336,'brow'],[105,334,'brow'],[70,300,'brow'],[129,358,'nose'],[61,291,'mouth'],[127,356,'jaw'],[234,454,'jaw'],[172,397,'jaw']];
+const SYM_W={eye:.25,brow:.15,nose:.10,mouth:.15,jaw:.35};
+
+let FL=null,FLp=null;
+function getFaceLandmarker(){
+  if(FL)return Promise.resolve(FL);
+  if(!FLp)FLp=(async()=>{const v=await import(MP+'/vision_bundle.mjs');const fs=await v.FilesetResolver.forVisionTasks(MP+'/wasm');
+    FL=await v.FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MP_MODEL,delegate:'CPU'},runningMode:'IMAGE',numFaces:1});return FL})().catch(e=>{FLp=null;throw e});
+  return FLp;
+}
+function percentile(v,p){
+  if(v<=p[0])return {pct:5,text:'below 5th'};if(v>=p[6])return {pct:95,text:'above 95th'};
+  for(let i=0;i<6;i++)if(v<=p[i+1]){const t=p[i+1]===p[i]?.5:(v-p[i])/(p[i+1]-p[i]);const pc=Math.round(PCT_KEYS[i]+t*(PCT_KEYS[i+1]-PCT_KEYS[i]));return {pct:pc,text:ord(pc)}}
+}
+const ord=n=>n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');
+async function runFaceMetrics(){
+  if(!pending.length){pendingMetrics=null;renderScan();return}
+  metricsBusy=true;renderScan();
+  try{
+    const fl=await getFaceLandmarker();let best=null;
+    pending.forEach((p,i)=>{const m=measureFace(fl,p.img);if(m&&(!best||Math.abs(m.yaw)<Math.abs(best.yaw)))best={...m,photo:i}});
+    if(!best)pendingMetrics={error:'no face found — use a clear front-on photo'};
+    else if(Math.abs(best.yaw)>0.07)pendingMetrics={error:'head is turned — add a straight-on front photo for accurate measurements'};
+    else pendingMetrics={ok:true,...best,overlay:drawOverlay(pending[best.photo].img,best)};
+  }catch(e){pendingMetrics={error:'measurement engine could not load (offline?) — scan will still work'}}
+  metricsBusy=false;if(VIEW==='scan')renderScan();
+}
+function measureFace(fl,img){
+  const r=fl.detect(img);const lm=r.faceLandmarks?.[0];if(!lm||lm.length<474)return null;
+  const W=img.naturalWidth||img.width,H=img.naturalHeight||img.height;
+  const raw=lm.map(p=>({x:p.x*W,y:p.y*H}));
+  // Roll-correct so the 10→152 midline is vertical.
+  const c=raw[10],th=Math.atan2(raw[152].x-c.x,raw[152].y-c.y),co=Math.cos(th),si=Math.sin(th);
+  const q=raw.map(p=>({x:(p.x-c.x)*co-(p.y-c.y)*si,y:(p.x-c.x)*si+(p.y-c.y)*co}));
+  const d=(a,b)=>{a=typeof a==='number'?q[a]:a;b=typeof b==='number'?q[b]:b;return Math.hypot(a.x-b.x,a.y-b.y)};
+  const mid=(a,b)=>({x:(q[a].x+q[b].x)/2,y:(q[a].y+q[b].y)/2});
+  const fw=d(234,454),fh=d(10,152);
+  const yaw=(q[1].x-(q[234].x+q[454].x)/2)/fw;
+  const tilt=(i,o)=>Math.atan2(q[i].y-q[o].y,Math.abs(q[o].x-q[i].x))*180/Math.PI;
+  const v={
+    'canthal-tilt':(tilt(133,33)+tilt(362,263))/2,
+    'eye-spacing':d(133,362)/((d(33,133)+d(263,362))/2),
+    'fwhr':fw/d(mid(159,386),q[0]),
+    'facial-index':fh/fw,
+    'ipd':d(468,473)/fw,
+    'midface':d(mid(105,334),q[2])/fh,
+    'lower-third':d(2,152)/fh,
+    'mandible-width':d(172,397)/fw,
+    'mouth-width':d(61,291)/fw,
+    'nose-width':d(129,358)/d(61,291),
+    'nose-face':d(6,1)/fh,
+    'lip-ratio':d(0,17)/d(61,291)
+  };
+  const items=NORMS.map(n=>{const val=v[n.id],pc=percentile(val,n.p);return {id:n.id,label:n.label,unit:n.unit||'',value:+val.toFixed(n.unit?1:3),pct:pc.pct,pctText:pc.text,band:n.band,inBand:n.band?val>=n.band[0]&&val<=n.band[1]:null}});
+  // Symmetry (ASCEND formula): mirror left landmarks across the midline, weighted mean deviation / face width.
+  const mx=[10,151,6,2,152].reduce((a,i)=>a+q[i].x,0)/5,g={};
+  SYM_PAIRS.forEach(([l,rr,grp])=>{const dev=Math.hypot((2*mx-q[l].x)-q[rr].x,q[l].y-q[rr].y)/fw;(g[grp]=g[grp]||[]).push(dev)});
+  const dev=Object.entries(g).reduce((a,[k,arr])=>a+SYM_W[k]*arr.reduce((x,y)=>x+y,0)/arr.length,0);
+  const worst=Object.entries(g).map(([k,arr])=>[k,arr.reduce((x,y)=>x+y,0)/arr.length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const symmetry=Math.round(Math.max(0,Math.min(100,100*Math.exp(-dev/0.08))));
+  // Face shape (ASCEND heuristic on The Face Report's ratios).
+  const hw=fh/fw,ff=d(54,284)/fw,cj=fw/d(172,397);
+  const shape=hw>=1.30?'Oblong':hw<=1.16?(cj<=1.25?'Square':'Round'):cj>=1.33?(ff>=0.84?'Heart':'Diamond'):'Oval';
+  return {yaw,items,symmetry,symWorst:worst,shape,shapeShare:SHAPE_SHARE[shape],contrast:measureContrast(img,raw,fh),raw,th};
+}
+// Facial contrast: CIELAB lightness of skin vs brows, hair, lips, iris, sampled from small patches.
+function measureContrast(img,raw,fh){
+  try{
+    const W=img.naturalWidth||img.width,H=img.naturalHeight||img.height,s=Math.min(1,900/Math.max(W,H));
+    const cv=document.createElement('canvas');cv.width=Math.round(W*s);cv.height=Math.round(H*s);
+    const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0,cv.width,cv.height);
+    const rad=Math.max(2,Math.round(fh*s*0.012));
+    const lab=(pts)=>{let L=0,A=0,B=0,n=0;pts.forEach(p=>{const x=Math.round(p.x*s),y=Math.round(p.y*s);if(x<rad||y<rad||x>=cv.width-rad||y>=cv.height-rad)return;
+      const d=g.getImageData(x-rad,y-rad,rad*2,rad*2).data;for(let i=0;i<d.length;i+=4){const c=rgb2lab(d[i],d[i+1],d[i+2]);L+=c[0];A+=c[1];B+=c[2];n++}});
+      return n?[L/n,A/n,B/n]:null};
+    // Hair: step up from forehead top along the chin→forehead direction.
+    const up={x:raw[10].x-raw[152].x,y:raw[10].y-raw[152].y},ul=Math.hypot(up.x,up.y),k=0.09*fh/ul;
+    const hairPts=[10,109,338].map(i=>({x:raw[i].x+up.x*k,y:raw[i].y+up.y*k}));
+    const skin=lab([raw[50],raw[280],raw[151]]),brow=lab([raw[105],raw[334],raw[66],raw[296]]),hair=lab(hairPts),lips=lab([raw[14],raw[17]]),iris=lab([raw[468],raw[473]]);
+    if(!skin)return null;
+    const darkest=Math.min(...[brow,hair].filter(Boolean).map(c=>c[0]));
+    const diff=Math.round(skin[0]-darkest);
+    return {level:diff>=45?'High':diff>=28?'Medium':'Low',diff,
+      skinL:Math.round(skin[0]),hairL:hair?Math.round(hair[0]):null,browL:brow?Math.round(brow[0]):null,lipsL:lips?Math.round(lips[0]):null,irisL:iris?Math.round(iris[0]):null,
+      undertone:skin[2]-skin[1]>8?'leans warm':skin[1]-skin[2]>-2?'leans cool':'neutral',skinAB:[+skin[1].toFixed(1),+skin[2].toFixed(1)]};
+  }catch{return null}
+}
+function rgb2lab(r,g,b){
+  [r,g,b]=[r,g,b].map(v=>{v/=255;return v>0.04045?((v+0.055)/1.055)**2.4:v/12.92});
+  let x=(r*.4124+g*.3576+b*.1805)/.95047,y=r*.2126+g*.7152+b*.0722,z=(r*.0193+g*.1192+b*.9505)/1.08883;
+  const f=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;[x,y,z]=[f(x),f(y),f(z)];
+  return [116*y-16,500*(x-y),200*(y-z)];
+}
+function drawOverlay(img,m){
+  const W=img.naturalWidth||img.width,H=img.naturalHeight||img.height,s=Math.min(1,520/Math.max(W,H));
+  const cv=document.createElement('canvas');cv.width=Math.round(W*s);cv.height=Math.round(H*s);const g=cv.getContext('2d');
+  g.drawImage(img,0,0,cv.width,cv.height);g.fillStyle='rgba(7,7,10,.35)';g.fillRect(0,0,cv.width,cv.height);
+  const P=i=>[m.raw[i].x*s,m.raw[i].y*s];
+  g.fillStyle='rgba(246,199,125,.55)';m.raw.forEach(p=>{g.fillRect(p.x*s-.7,p.y*s-.7,1.4,1.4)});
+  g.lineWidth=1.6;g.strokeStyle='rgba(232,166,74,.95)';
+  [[10,152],[234,454],[172,397],[33,263],[61,291]].forEach(([a,b])=>{g.beginPath();g.moveTo(...P(a));g.lineTo(...P(b));g.stroke()});
+  g.fillStyle='#f6c77d';[468,473,1,152,10].forEach(i=>{g.beginPath();g.arc(...P(i),2.6,0,7);g.fill()});
+  m.raw=undefined;return cv.toDataURL('image/jpeg',.82);
+}
+function metricsText(m){
+  return `ON-DEVICE LANDMARK MEASUREMENTS (MediaPipe 478-point mesh, roll-corrected; population percentiles from The Face Report, n=36,895, pooled sexes, consumer phone photos). Use these as objective ground truth for proportions/harmony sub-scores; your visual judgement covers everything else. They are pose-sensitive and the "typical bands" are aesthetic conventions, not ideals.
+${m.items.map(i=>`- ${i.label}: ${i.value}${i.unit} (${i.pctText} percentile${i.band?`; typical band ${i.band[0]}–${i.band[1]}${i.inBand?' — inside':' — outside'}`:''})`).join('\n')}
+- Symmetry (ASCEND mirror formula, 0–100): ${m.symmetry}, least symmetric region: ${m.symWorst}
+- Face shape estimate: ${m.shape} (${m.shapeShare}% of population scans)${m.contrast?`
+- Measured facial contrast (CIELAB L*, 0=black 100=white; lighting-dependent): ${m.contrast.level} (skin–darkest feature difference ${m.contrast.diff}). Skin L* ${m.contrast.skinL}, hair L* ${m.contrast.hairL??'n/a'}, brows L* ${m.contrast.browL??'n/a'}, lips L* ${m.contrast.lipsL??'n/a'}, iris L* ${m.contrast.irisL??'n/a'}. Skin a*/b* ${m.contrast.skinAB.join('/')} (${m.contrast.undertone}). Cross-check against the photo — white balance can skew undertone.`:''}`;
+}
+function metricsCard(m){
+  return `<div class="card"><h3>Measurements</h3><p class="tiny" style="margin-bottom:10px">On-device landmark analysis. Percentile = where you sit among 36,895 scans.</p>
+    ${m.overlay?`<img src="${m.overlay}" style="width:100%;border-radius:12px;margin-bottom:12px">`:''}
+    <div class="chips" style="margin-bottom:8px"><span class="chip">Shape: <b>${esc(m.shape)}</b> <span class="tiny">(${m.shapeShare}% of people)</span></span><span class="chip">Symmetry: <b>${m.symmetry}</b>/100</span><span class="chip">Weakest: <b>${esc(m.symWorst)}</b></span>${m.contrast?`<span class="chip">Contrast: <b>${m.contrast.level}</b> <span class="tiny">(ΔL ${m.contrast.diff})</span></span><span class="chip">Undertone: <b>${esc(m.contrast.undertone)}</b></span>`:''}</div>
+    ${m.items.map(i=>`<div class="bk"><div class="h"><span>${esc(i.label)}</span><span>${i.value}${esc(i.unit)}</span></div>
+      <div class="line" style="position:relative;overflow:visible">${i.band?`<i style="position:absolute;left:${bandPct(i,0)}%;width:${bandPct(i,1)-bandPct(i,0)}%;background:rgba(143,191,122,.25)"></i>`:''}<span style="position:absolute;left:calc(${i.pct}% - 5px);top:-3px;width:10px;height:11px;border-radius:3px;background:${i.inBand===false?'var(--amber)':'var(--amber2)'}"></span></div>
+      <p>${i.pctText} percentile${i.band?` · ${i.inBand?'inside':'outside'} typical band ${i.band[0]}–${i.band[1]}`:''}</p></div>`).join('')}
+    <p class="tiny" style="margin-top:8px">Norms: The Face Report, <a href="https://thefacereport.com/guides/facial-measurement-norms" target="_blank" rel="noopener">facial measurement norms</a>, CC BY 4.0 (percentiles interpolated). Symmetry & shape use ASCEND's own formulas. Bands are conventions, not ideals; head angle and lens distortion shift the numbers.</p></div>`;
+}
+function bandPct(i,k){const n=NORMS.find(x=>x.id===i.id);return percentile(i.band[k],n.p).pct}
 
 /* ---------------- result sheet ---------------- */
 function openScan(id){
@@ -490,6 +760,11 @@ function openScan(id){
     <div class="muted" style="margin-top:6px">Potential <b style="color:var(--amber2)">${R.potential.toFixed(1)}</b> · confidence ${esc(R.confidence)}</div></div></div>`;
   if(s.thumbs?.length)h+=`<div class="thumbs" style="margin:0 0 14px">${s.thumbs.map(t=>`<div class="th"><img src="${t}"></div>`).join('')}</div>`;
   h+=`<div class="card"><h3>Verdict</h3><p style="font-size:14.5px">${esc(R.verdict)}</p>${R.photo_note?`<p class="tiny" style="margin-top:10px">Photo note: ${esc(R.photo_note)}</p>`:''}</div>`;
+  if(s.metrics)h+=metricsCard(s.metrics);
+  const pal=(R.palette||[]).filter(c=>/^#?[0-9a-f]{6}$/i.test(c.hex));
+  if(pal.length)h+=`<div class="card"><h3>Your colours</h3>${['best','avoid'].map(u=>{const l=pal.filter(c=>c.use===u);return l.length?`<div class="eyebrow" style="margin:8px 0 8px;color:${u==='best'?'var(--good)':'var(--bad)'}">${u==='best'?'Wear':'Avoid near your face'}</div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${l.map(c=>`<div><div style="height:46px;border-radius:10px;background:#${c.hex.replace('#','')};border:1px solid var(--line)${u==='avoid'?';opacity:.75':''}"></div><div class="tiny" style="margin-top:4px;line-height:1.3">${esc(c.name)}</div></div>`).join('')}</div>`:''}).join('')}</div>`;
+  if(s.product)h+=productCard(s.product,false);
   if(R.detected?.length)h+=`<div class="card"><h3>Detected</h3><div class="chips">${R.detected.map(d=>`<span class="chip">${esc(d.label)}: <b>${esc(d.value)}</b></span>`).join('')}</div></div>`;
   if(R.breakdown?.length)h+=`<div class="card"><h3>Breakdown</h3>${R.breakdown.map(b=>`<div class="bk"><div class="h"><span>${esc(b.name)}</span><span style="color:${col(b.score)}">${(+b.score).toFixed(1)}</span></div><div class="line"><i style="width:${b.score*10}%;background:${col(b.score)}"></i></div><p>${esc(b.note)}</p></div>`).join('')}</div>`;
   h+=`<div class="grid2" style="grid-template-columns:1fr;gap:0">`;
@@ -607,6 +882,7 @@ function renderMe(){
     <p class="muted">No account, no server. Photos are resized on your phone and sent straight to Anthropic's API for analysis — nowhere else. Only small thumbnails and results are saved, in this browser on this device. Under Anthropic's commercial API terms, inputs aren't used to train models by default.</p>
     <div class="grid2" style="margin-top:12px"><button class="btn ghost" onclick="exportData()">Export backup</button><button class="btn ghost" onclick="$('#importIn').click()">Import backup</button></div>
     <button class="btn danger block" style="margin-top:10px" onclick="wipe()">Wipe everything</button></div>
+  <div class="card"><h3>Credits</h3><p class="tiny">Analysis: Anthropic Claude. Face landmarks: Google MediaPipe (Apache-2.0), runs on-device. Facial norms: The Face Report, <a href="https://thefacereport.com/guides/facial-measurement-norms" target="_blank" rel="noopener">facial measurement norms</a>, CC BY 4.0 (percentiles interpolated). Product data: © Open Food Facts &amp; Open Beauty Facts contributors, ODbL. Barcode fallback: ZXing (Apache-2.0).</p></div>
   <p class="tiny" style="text-align:center;margin:10px 0">ASCEND · AI estimates, not medical advice</p>`;
   $('#v-me').innerHTML=h;
 }

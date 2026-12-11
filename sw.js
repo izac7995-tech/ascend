@@ -1,6 +1,6 @@
 // ASCEND service worker: caches the app shell so it opens instantly / offline.
 // Never caches API calls — analysis requests always go straight to Anthropic.
-const CACHE = 'ascend-v1';
+const CACHE = 'ascend-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -19,7 +19,8 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(e.request).then(r => r || caches.match('./index.html'))));
     return;
   }
-  // Fonts / GSAP: cache-first.
+  // Static libraries, fonts and the MediaPipe model: cache-first. Everything else (product lookups etc.) goes to network.
+  if (!/^(fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|storage\.googleapis\.com)$/.test(url.hostname)) return;
   e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(res => {
     const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res;
   })));
